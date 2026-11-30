@@ -3,7 +3,7 @@ title = "Repository Sync State & Progress Indicators"
 description = "Understanding wtg repo sync progress symbols and state transitions."
 weight = 100
 
-[extra]
+[params]
 nav_title = "Repo Sync Details"
 +++
 
@@ -55,6 +55,6 @@ All of `ø`, `⚠`, `✓`, `↑` and `!` are final.
 
 ## See it run
 
-Without `--progress` the symbols appear in the result table. This is the output of `wtg repo sync` in the [Sync & Rebase](@/guides/sync-and-rebase.md) scenario, where `api` was fast-forwarded (`↑`) and `web` was already up to date (`✓`):
+Without `--progress` the symbols appear in the result table. This is the output of `wtg repo sync` in the [Sync & Rebase](sync-and-rebase.md) scenario, where `api` was fast-forwarded (`↑`) and `web` was already up to date (`✓`):
 
-{% set id = "sync-and-rebase" %}{% set step = 1 %}{% include "transcript.html" %}
+{{< transcript id="sync-and-rebase" step="1" >}}

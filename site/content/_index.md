@@ -1,6 +1,5 @@
 +++
 title = "wtg — WorkTrees for Go"
-template = "index.html"
 +++
 
 # wtg

@@ -3,7 +3,7 @@ title = "Archiving and Restoring Repo Clones"
 description = "Retire and restore main repo clones safely without data loss."
 weight = 90
 
-[extra]
+[params]
 nav_title = "Archive Clones"
 +++
 
@@ -41,7 +41,7 @@ root_dir = "~/repos-archived"   # where `wtg repo archive` moves retired clones
 
 Name one or more repos; they are moved out of the discovery area:
 
-{% set id = "archive-and-unarchive" %}{% set step = 1 %}{% include "transcript.html" %}
+{{< transcript id="archive-and-unarchive" step="1" >}}
 
 Useful flags: `--dry-run` shows the plan and changes nothing, `--force` proceeds despite pending work, `--remote` also archives the repo on GitHub, and `--archive-dir DIR` overrides `archive.root_dir` for one run.
 
@@ -53,11 +53,11 @@ Every requested repo is checked **before any filesystem change**. If any check f
 
 Pending work is a **warning**: it aborts the run unless you pass `--force`. Here `spike-repo` has an untracked file:
 
-{% set id = "archive-and-unarchive" %}{% set step = 3 %}{% include "transcript.html" %}
+{{< transcript id="archive-and-unarchive" step="3" >}}
 
 With `--force` and `--dry-run` you can see what would happen without moving anything:
 
-{% set id = "archive-and-unarchive" %}{% set step = 4 %}{% include "transcript.html" %}
+{{< transcript id="archive-and-unarchive" step="4" >}}
 
 Pending work is a **warning**: it aborts the run unless you pass `--force`. Archiving does not lose this work (it moves with the clone), but the warning keeps out-of-sight work from being forgotten — and, once a repo is archived upstream, that work cannot be pushed without unarchiving first.
 
@@ -108,9 +108,11 @@ The `gh` block in the output above appears only when at least one repo's `origin
 - **Idempotent.** `wtg` checks each repo's upstream archive state first; one that is already archived is a no-op and reported as such.
 - **Remote changes roll back with the local ones.** The local moves and the upstream archival are one saga: if an upstream archival fails, the moved clones are restored and the provenance records are removed, so nothing is left half-archived.
 
-<p class="note"><strong>Note:</strong> <code>gh</code> is simulated here; git is real. Nothing was archived on GitHub.</p>
+{{< note >}}
+**Note:** `gh` is simulated here; git is real. Nothing was archived on GitHub.
+{{< /note >}}
 
-{% set id = "archive-and-unarchive" %}{% set step = 5 %}{% include "transcript.html" %}
+{{< transcript id="archive-and-unarchive" step="5" >}}
 
 `gh` targets github.com explicitly (via `GH_HOST`), so a GitHub Enterprise default in your `gh` config cannot redirect an archival.
 
@@ -118,7 +120,7 @@ The `gh` block in the output above appears only when at least one repo's `origin
 
 Name the repos to restore:
 
-{% set id = "archive-and-unarchive" %}{% set step = 2 %}{% include "transcript.html" %}
+{{< transcript id="archive-and-unarchive" step="2" >}}
 
 Useful flags: `--dry-run` shows the plan, `--remote` also unarchives on GitHub, and `--archive-dir DIR` points at a changed archive root.
 
@@ -130,7 +132,7 @@ It **refuses** if the recorded origin path already exists, or if the archived cl
 
 `wtg repo unarchive --remote` also unarchives each repo on GitHub, under the same rules as `--remote` on archive: `gh` 2.32+ and github.com auth, a github.com origin for every named repo, idempotency (a repo that is already unarchived upstream is a no-op), and the same all-or-nothing saga — if an upstream unarchive fails, the restores are rolled back and the provenance records are restored.
 
-{% set id = "archive-and-unarchive" %}{% set step = 6 %}{% include "transcript.html" %}
+{{< transcript id="archive-and-unarchive" step="6" >}}
 
 ## Releasing an archived clone by hand
 

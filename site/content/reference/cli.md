@@ -15,7 +15,7 @@ The following flags apply to `wtg` and can be passed with any command:
 | Flag | Alias | Default | Description |
 |------|-------|---------|-------------|
 | `--config` |  |  | path to config file (default: $XDG_CONFIG_HOME/wtg/config.toml) (env: `"WTG_CONFIG"`) |
-| `--dry-run` |  |  | print the plan without executing anything (opt-in per command; see wtg <cmd> --help) |
+| `--dry-run` |  |  | print the plan without executing anything (opt-in per command; see wtg &lt;cmd&gt; --help) |
 | `--summary` |  |  | print a list of git and filesystem commands that ran, to stderr after the run |
 
 
@@ -231,12 +231,12 @@ At least one repo must be specified. If the branch already exists in a repo
 it is checked out as-is — no reset or rebase is performed.
 If the branch already exists in a repo it is checked out as-is — no reset or rebase is performed.
 
---read-only <repo> adds a repo as a member that is consumed, not changed: a
+--read-only &lt;repo&gt; adds a repo as a member that is consumed, not changed: a
 detached worktree at a pinned ref, with no branch of its own (see wtg add).
 Repeat the flag for several repos; the positional repos stay ordinary
 members, so at least one positional repo is still required. Without --ref the
 ref is the version the positional repos' go.mod files select, else
-origin/<default branch>. --ref applies to every --read-only repo.
+origin/&lt;default branch&gt;. --ref applies to every --read-only repo.
 
 A repo argument of "." means the repo containing the current directory; it is
 accepted as a --read-only value too.
@@ -249,10 +249,10 @@ the source repo, and any always.run hook fires once the workspace is created.
 
 | Flag | Alias | Default | Description |
 |------|-------|---------|-------------|
-| `--base` |  |  | commit-ish to branch from (default: HEAD); origin/<branch> is also recorded as the base branch for rebase and land |
-| `--branch` |  |  | branch name (default: <git.branch_prefix><workspace>) |
-| `--path` |  |  | workspace root path (default: <spaces.root_dir>/<workspace>) |
-| `--read-only` |  |  | add <repo> as a read-only member: a detached worktree at a pinned ref (repeatable) |
+| `--base` |  |  | commit-ish to branch from (default: HEAD); origin/&lt;branch&gt; is also recorded as the base branch for rebase and land |
+| `--branch` |  |  | branch name (default: &lt;git.branch_prefix&gt;&lt;workspace&gt;) |
+| `--path` |  |  | workspace root path (default: &lt;spaces.root_dir&gt;/&lt;workspace&gt;) |
+| `--read-only` |  |  | add &lt;repo&gt; as a read-only member: a detached worktree at a pinned ref (repeatable) |
 | `--ref` |  |  | ref the read-only members are pinned to or follow (requires --read-only) |
 
 ## `wtg delete`
@@ -310,7 +310,7 @@ If the branch already exists in a repo (locally or on the remote) it is
 checked out as-is — no reset or rebase is performed.
 
 --base names the commit-ish a new branch is created from. When it is
-origin/<branch>, that branch is recorded as the repo's base, so wtg rebase
+origin/&lt;branch&gt;, that branch is recorded as the repo's base, so wtg rebase
 and wtg land target it instead of the repo's default branch.
 
 Paths in always.secrets are copied from each source repo into its new
@@ -319,7 +319,7 @@ worktree when present.
 With --read-only, a repo is added as a member that is consumed, not changed:
 a detached worktree at a pinned ref, listed in go.work if it has a go.mod,
 and invisible to push and land. Without --ref the ref is the version the other
-members' go.mod files select, else origin/<default branch>. A plain
+members' go.mod files select, else origin/&lt;default branch&gt;. A plain
 wtg add without --read-only on a read-only member promotes it to an ordinary
 worktree.
 
@@ -332,7 +332,7 @@ known workspace — it will be inferred automatically.
 
 | Flag | Alias | Default | Description |
 |------|-------|---------|-------------|
-| `--base` |  |  | commit-ish to create the branch from (default: HEAD); origin/<branch> is also recorded as the base branch for rebase and land |
+| `--base` |  |  | commit-ish to create the branch from (default: HEAD); origin/&lt;branch&gt; is also recorded as the base branch for rebase and land |
 | `--read-only` |  |  | add repos as read-only members: a detached worktree at a pinned ref |
 | `--ref` |  |  | ref a read-only member is pinned to or follows (requires --read-only) |
 
@@ -425,10 +425,10 @@ workspace containing the current directory.
 wtg rebase [flags] [<workspace>]
 ```
 
-Fetches origin and rebases the workspace's branch onto origin/<base branch> in
+Fetches origin and rebases the workspace's branch onto origin/&lt;base branch&gt; in
 every repo's worktree, in parallel, with --autostash so that uncommitted
 changes are carried along. The base is the branch recorded when the workspace
-was created (wtg new, or wtg add --base origin/<branch>), else the repo's
+was created (wtg new, or wtg add --base origin/&lt;branch&gt;), else the repo's
 default branch; use --onto to name one branch for all repos.
 
 A conflict aborts that repo's rebase and restores the worktree (including
@@ -440,14 +440,14 @@ known workspace — it will be inferred automatically.
 Use --progress to watch per-repo progress; ~ means a repo is busy.
 Pass "." to name the workspace containing the current directory.
 
-A read-only member is not rebased: one that follows origin/<branch> is
+A read-only member is not rebased: one that follows origin/&lt;branch&gt; is
 advanced, a pinned one is left alone, and a modified one is skipped.
 
 ### Flags
 
 | Flag | Alias | Default | Description |
 |------|-------|---------|-------------|
-| `--onto` |  |  | rebase onto origin/<branch> instead of each repo's base branch |
+| `--onto` |  |  | rebase onto origin/&lt;branch&gt; instead of each repo's base branch |
 | `--progress` |  |  | show live per-repo progress indicators |
 
 ## `wtg land`
@@ -458,10 +458,10 @@ advanced, a pinned one is left alone, and a modified one is skipped.
 wtg land [flags] [<workspace>]
 ```
 
-For every repo in the workspace that has commits beyond origin/<base>,
+For every repo in the workspace that has commits beyond origin/&lt;base&gt;,
 either fast-forwards the remote base branch (strategy "merge") or
 pushes the branch and creates a pull request (strategy "pr"). The base is the
-branch recorded at new/add time (--base origin/<branch>), else the repo's
+branch recorded at new/add time (--base origin/&lt;branch&gt;), else the repo's
 default branch.
 
 Strategy is read from git config wtg.landStrategy (per-clone or via an
@@ -472,7 +472,7 @@ After all PRs are created, each one is updated with a sibling block
 listing the other PRs in the workspace (use --no-link to suppress).
 
 --delete runs wtg delete on the workspace when nothing needs attention,
-leaving every branch in place. --delete-remote-branch removes origin/<branch>
+leaving every branch in place. --delete-remote-branch removes origin/&lt;branch&gt;
 after a merge-landing, where the commits are on the base branch already.
 
 The workspace argument is optional when run from inside a workspace.
@@ -482,7 +482,7 @@ The workspace argument is optional when run from inside a workspace.
 | Flag | Alias | Default | Description |
 |------|-------|---------|-------------|
 | `--delete` |  |  | delete the workspace once every repo landed (branches are kept) |
-| `--delete-remote-branch` |  |  | after a merge-landing, delete origin/<branch> (merge strategy only) |
+| `--delete-remote-branch` |  |  | after a merge-landing, delete origin/&lt;branch&gt; (merge strategy only) |
 | `--draft` |  |  | create pull requests as drafts (pr strategy only) |
 | `--no-link` |  |  | skip linking sibling pull requests |
 | `--strategy` |  |  | override land strategy for all repos ("merge" or "pr") |

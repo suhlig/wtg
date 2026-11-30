@@ -3,7 +3,7 @@ title = "Always-Included Repos, Files, and Hooks"
 description = "Configure shared repos, files, secrets, and lifecycle hooks for every new space."
 weight = 80
 
-[extra]
+[params]
 nav_title = "Always Repos & Hooks"
 +++
 
@@ -76,7 +76,7 @@ have two ways to get a real worktree for it:
 | Shared across spaces | yes, one working copy | no, one checkout per space |
 | `wtg repo sync` / your edits | change every space at once | change this space only |
 
-Use `always.repos` for something every space should simply have — tooling, schemas, notes. Use `--read-only` for a dependency the build reads, because only a member in `go.work` takes part in the build, and only a worktree can be pinned (see [ADR 0024](../../../docs/adr/0024-read-only-workspace-members.md)).
+Use `always.repos` for something every space should simply have — tooling, schemas, notes. Use `--read-only` for a dependency the build reads, because only a member in `go.work` takes part in the build, and only a worktree can be pinned (see [ADR 0024](https://github.com/suhlig/wtg/blob/main/docs/adr/0024-read-only-workspace-members.md)).
 
 A repo can move between the two: `wtg add --read-only <repo>` replaces the symlink of an `always.repos` entry with a pinned worktree, and `wtg remove` puts the symlink back if the repo is still configured in `always.repos`.
 
@@ -306,21 +306,21 @@ run = "~/.config/wtg/on-event"
 
 Create a workspace with two repos. `shared-tooling` comes along as a symlink, and the hook runs once the space exists:
 
-{% set id = "always" %}{% set step = 1 %}{% include "transcript.html" %}
+{{< transcript id="always" step="1" >}}
 
 The agent file was copied into the space root, and `shared-tooling` is a symlink next to the worktrees:
 
-{% set id = "always" %}{% set step = 2 %}{% include "transcript.html" %}
+{{< transcript id="always" step="2" >}}
 
 The secret was copied into the worktree of the repo that has it, and skipped for the one that does not:
 
-{% set id = "always" %}{% set step = 3 %}{% include "transcript.html" %}
+{{< transcript id="always" step="3" >}}
 
-{% set id = "always" %}{% set step = 4 %}{% include "transcript.html" %}
+{{< transcript id="always" step="4" >}}
 
 Deleting the workspace removes the copies and the symlink, and the hook runs again with the `delete` event:
 
-{% set id = "always" %}{% set step = 5 %}{% include "transcript.html" %}
+{{< transcript id="always" step="5" >}}
 
 ## Putting it together
 

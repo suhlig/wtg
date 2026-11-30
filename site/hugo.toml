@@ -1,0 +1,22 @@
+# Site configuration. The generator is Hugo, pinned in go.mod
+# (ADR 0028).
+title = "wtg"
+baseURL = "https://suhlig.github.io/wtg/"
+locale = "en"
+disableKinds = ["taxonomy", "term", "RSS", "robotsTXT", "404"]
+
+[markup.highlight]
+noClasses = true
+style = "monokai"
+
+[markup.goldmark.renderer]
+# No raw HTML in content: pages are plain Markdown plus shortcodes (ADR 0028 D4).
+unsafe = false
+
+[markup.goldmark.extensions.typographer]
+# The reference must show `--help`, not an en dash.
+disable = true
+
+[params]
+description = "Manage multi-repo feature workflows using git worktrees and Go workspaces"
+githubURL = "https://github.com/suhlig/wtg"

@@ -106,6 +106,11 @@ To update transcripts and preview the documentation site locally:
 # Run acceptance tests to record transcripts, update CLI reference, and verify integrity
 make docs
 
-# Preview with Zola (serves on http://127.0.0.1:1111)
-zola --root site serve
+# Preview with Hugo (serves on http://127.0.0.1:1313); builds Hugo on first use
+make serve
+
+# Build the complete site into site/public
+make site
 ```
+
+Hugo is pinned as a Go tool in `go.mod`, so Go is all the site needs. See [ADR 0028](docs/adr/0028-hugo-docs-site-generator.md).

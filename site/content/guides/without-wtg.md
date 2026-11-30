@@ -3,7 +3,7 @@ title = "Carrying on without wtg"
 description = "I stopped using wtg, or lost its state; is my work still there?"
 weight = 110
 
-[extra]
+[params]
 nav_title = "Without wtg"
 +++
 
@@ -15,31 +15,31 @@ Here a workspace `my-feature` holds one commit in `api`, and wtg's data director
 
 wtg keeps a small index of your workspaces outside the repositories. With the index gone, the workspace is unknown to it:
 
-{% set id = "without-wtg" %}{% set step = 1 %}{% include "transcript.html" %}
+{{< transcript id="without-wtg" step="1" >}}
 
 ## 2. git Still Knows Everything
 
 The worktree is registered in the main clone, and git lists it:
 
-{% set id = "without-wtg" %}{% set step = 2 %}{% include "transcript.html" %}
+{{< transcript id="without-wtg" step="2" >}}
 
 The commit is on an ordinary branch:
 
-{% set id = "without-wtg" %}{% set step = 3 %}{% include "transcript.html" %}
+{{< transcript id="without-wtg" step="3" >}}
 
 ## 3. Finishing with git
 
 Push the branch the usual way. The remote sees a normal branch, as it would from anyone:
 
-{% set id = "without-wtg" %}{% set step = 4 %}{% include "transcript.html" %}
+{{< transcript id="without-wtg" step="4" >}}
 
 Remove the worktree and the branch when you are done:
 
-{% set id = "without-wtg" %}{% set step = 5 %}{% include "transcript.html" %}
+{{< transcript id="without-wtg" step="5" >}}
 
-{% set id = "without-wtg" %}{% set step = 6 %}{% include "transcript.html" %}
+{{< transcript id="without-wtg" step="6" >}}
 
-If you delete a workspace directory by hand instead, `git worktree prune` removes the stale entry (see the [FAQ](@/faq/rm-rf.md)). The branch stays.
+If you delete a workspace directory by hand instead, `git worktree prune` removes the stale entry (see the [FAQ](../faq/rm-rf.md)). The branch stays.
 
 ### What you have now
 

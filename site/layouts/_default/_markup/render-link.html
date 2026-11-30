@@ -1,0 +1,14 @@
+{{- /*
+  Internal links are written as Markdown file links (`sync-and-rebase.md`,
+  `../faq/rm-rf.md`). The embedded hook renders a target it cannot find
+  without complaint; this one fails the build instead (ADR 0028 D5).
+*/ -}}
+{{- $dest := .Destination -}}
+{{- if and (not (urls.Parse $dest).Scheme) (strings.HasSuffix (urls.Parse $dest).Path ".md") -}}
+  {{- with .PageInner.GetPage (urls.Parse $dest).Path -}}
+    {{- $dest = .RelPermalink -}}
+  {{- else -}}
+    {{- errorf "broken internal link %q in %s" .Destination $.Page.File.Path -}}
+  {{- end -}}
+{{- end -}}
+<a href="{{ $dest | safeURL }}"{{ with .Title }} title="{{ . }}"{{ end }}{{ if strings.HasPrefix .Destination "http" }} rel="noopener"{{ end }}>{{ .Text | safeHTML }}</a>

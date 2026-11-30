@@ -3,7 +3,7 @@ title = "Branching from develop, or Continuing a Branch"
 description = "The work starts from develop, or a colleague's branch already exists."
 weight = 25
 
-[extra]
+[params]
 nav_title = "Base & Branch"
 +++
 
@@ -13,15 +13,15 @@ By default a new workspace branches from the repo's current `HEAD`, on a new bra
 
 Your team integrates on `develop`, not `main`. Name it as the base:
 
-{% set id = "base-and-branch" %}{% set step = 1 %}{% include "transcript.html" %}
+{{< transcript id="base-and-branch" step="1" >}}
 
 The branch starts with what `develop` has:
 
-{% set id = "base-and-branch" %}{% set step = 2 %}{% include "transcript.html" %}
+{{< transcript id="base-and-branch" step="2" >}}
 
 When the base is `origin/<branch>`, wtg also remembers it. `rebase` and `land` then use `develop` instead of the default branch, so the feature lands where it started:
 
-{% set id = "base-and-branch" %}{% set step = 3 %}{% include "transcript.html" %}
+{{< transcript id="base-and-branch" step="3" >}}
 
 Any other commit-ish (a tag or a commit) is a valid start point too. Only a branch of `origin` is remembered, because only a branch can be rebased onto and landed into.
 
@@ -29,11 +29,11 @@ Any other commit-ish (a tag or a commit) is a valid start point too. Only a bran
 
 A colleague pushed `colleague/fix-login` and you want to build on it or review it in a workspace. Give the branch name with `--branch`:
 
-{% set id = "base-and-branch" %}{% set step = 4 %}{% include "transcript.html" %}
+{{< transcript id="base-and-branch" step="4" >}}
 
 Because the branch exists on `origin`, it is checked out as it is, with its history; wtg does not reset or rebase it:
 
-{% set id = "base-and-branch" %}{% set step = 5 %}{% include "transcript.html" %}
+{{< transcript id="base-and-branch" step="5" >}}
 
 Without `--branch`, the name is `git.branch_prefix` followed by the workspace name.
 

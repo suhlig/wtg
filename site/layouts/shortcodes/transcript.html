@@ -1,0 +1,25 @@
+{{- /*
+  A recorded step of an acceptance scenario (ADR 0027 D2, ADR 0028 D5).
+    id    the scenario: acceptance/*_test.go, site/data/transcripts/<id>.json
+    step  the index of the step in that transcript
+  An unknown id or step fails the build.
+*/ -}}
+{{- $id := .Get "id" -}}
+{{- $step := int (.Get "step") -}}
+{{- $found := false -}}
+{{- with index hugo.Data.transcripts $id -}}
+  {{- range .steps -}}
+    {{- if eq (int .index) $step -}}
+      {{- $found = true }}
+<div class="transcript-container">
+<div class="transcript-command"><span class="prompt">$</span> <code>{{ .command }}</code></div>
+{{- if .output_raw }}
+<pre class="transcript-output"><code>{{ .output_html | safeHTML }}</code></pre>
+{{- end }}
+</div>
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- if not $found -}}
+  {{- errorf "transcript %s, step %d not found (%s). Run `make transcripts` to create the transcripts." $id $step .Position -}}
+{{- end -}}

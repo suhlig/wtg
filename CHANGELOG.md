@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The documentation site is built with Hugo instead of Zola, pinned as a Go tool in `go.mod`, so building it needs Go and nothing else. `make serve` now serves on http://127.0.0.1:1313 (ADR 0028)
+- Building wtg now requires Go 1.27.4 (Hugo's requirement); the `wtg` binary itself does not contain Hugo (ADR 0028)
+
+### Fixed
+
+- The command reference on the documentation site no longer hides placeholders such as `<repo>` and `<workspace>` in flag descriptions and usage text; the browser had treated them as unknown HTML tags (ADR 0028)
+
 ## [1.11.0] - 2026-11-19
 
 ### Added

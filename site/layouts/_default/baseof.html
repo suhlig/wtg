@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{{ if and .Title (not .IsHome) }}{{ .Title }} | {{ end }}{{ site.Title }}</title>
+  <meta name="description" content="{{ with .Description }}{{ . }}{{ else }}{{ site.Params.description }}{{ end }}">
+  <link rel="stylesheet" href="{{ "style.css" | relURL }}">
+</head>
+<body>
+  <div class="layout">
+    <header class="header">
+      <div class="header-inner">
+        <a class="site-title" href="{{ site.Home.RelPermalink }}"><strong>wtg</strong></a>
+        {{ $current := . }}
+        <nav class="nav">
+          {{ range site.Sections.ByWeight }}
+          <a href="{{ .RelPermalink }}"{{ if eq $current.Section .Section }} class="active" aria-current="true"{{ end }}>{{ .LinkTitle }}</a>
+          {{ end }}
+          <a href="{{ site.Params.githubURL }}" target="_blank" rel="noopener">GitHub</a>
+        </nav>
+      </div>
+    </header>
+
+    <div class="container">
+      <aside class="sidebar">
+        {{ range site.Sections.ByWeight }}
+        <div class="sidebar-section{{ if eq $current.Section .Section }} current{{ end }}">
+          <h3><a href="{{ .RelPermalink }}">{{ .Title }}</a></h3>
+          <ul>
+            {{ range .Pages.ByWeight }}
+            <li><a href="{{ .RelPermalink }}"{{ if eq $current.RelPermalink .RelPermalink }} class="active" aria-current="page"{{ end }}>{{ with .Params.nav_title }}{{ . }}{{ else }}{{ .Title }}{{ end }}</a></li>
+            {{ end }}
+          </ul>
+        </div>
+        {{ end }}
+      </aside>
+
+      <main class="content">
+        {{ block "main" . }}{{ end }}
+      </main>
+    </div>
+
+    <footer class="footer">
+      <p>wtg &mdash; WorkTrees for Go &middot; Built with Hugo</p>
+    </footer>
+  </div>
+</body>
+</html>

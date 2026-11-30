@@ -19,8 +19,48 @@ type TranscriptData struct {
 	} `json:"steps"`
 }
 
-var shortcodeRegex = regexp.MustCompile(`(?:\{\{\s*transcript\(\s*id="([^"]+)",\s*step=(\d+)\s*\)\s*\}\}|<transcript\s+id="([^"]+)"\s+step=(\d+)\s*/>|\{%\s*set\s+id\s*=\s*"([^"]+)"\s*%\}\s*\{%\s*set\s+step\s*=\s*(\d+)\s*%\}\s*\{%\s*include\s+"transcript\.html"\s*%\})`)
-var forbiddenBlockRegex = regexp.MustCompile("(?s)```(?:sh|bash|zsh)?\n(.*?)```")
+// shortcodeRegex matches the Hugo shortcode that renders a transcript step
+// (ADR 0028 D4): {{< transcript id="new-workspace" step="2" >}}.
+var shortcodeRegex = regexp.MustCompile(`\{\{<\s*transcript\s+id="([^"]+)"\s+step="(\d+)"\s*>\}\}`)
+
+// strayTranscriptRegex finds anything that mentions the transcript shortcode
+// but is not in the form above, such as a misspelt attribute. Hugo would fail
+// on it too, but this reports the page and all of them at once.
+var strayTranscriptRegex = regexp.MustCompile(`\{\{<?\s*/?transcript\b[^}]*\}\}`)
+
+// zolaSyntaxRegex finds Tera tags left over from the Zola site. Hugo renders
+// them as literal text without a warning, so the content check is the only
+// thing that catches them (ADR 0028 D4).
+var zolaSyntaxRegex = regexp.MustCompile(`\{%|\]\(@/`)
+
+// shellBlocks returns the lines inside fenced code blocks that are marked sh,
+// bash or zsh, or not marked at all. A regular expression cannot do this: it
+// takes a closing fence followed by prose for an opening one.
+func shellBlocks(content string) []string {
+	var lines []string
+	inBlock, shell := false, false
+	for line := range strings.SplitSeq(content, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "```") {
+			if inBlock {
+				inBlock = false
+				continue
+			}
+			inBlock = true
+			switch strings.TrimPrefix(trimmed, "```") {
+			case "", "sh", "bash", "zsh":
+				shell = true
+			default:
+				shell = false
+			}
+			continue
+		}
+		if inBlock && shell {
+			lines = append(lines, line)
+		}
+	}
+	return lines
+}
 
 // handTypedAllowed lists the pages that may show a `wtg` command that no
 // transcript produced. Keep it empty unless a page has a reason that is written
@@ -131,14 +171,7 @@ func checkContent(contentDir, dataDir string) error {
 		// Check for shortcode targets
 		matches := shortcodeRegex.FindAllStringSubmatch(content, -1)
 		for _, m := range matches {
-			var id, stepStr string
-			if m[1] != "" {
-				id, stepStr = m[1], m[2]
-			} else if m[3] != "" {
-				id, stepStr = m[3], m[4]
-			} else if len(m) > 6 && m[5] != "" {
-				id, stepStr = m[5], m[6]
-			}
+			id, stepStr := m[1], m[2]
 			var step int
 			_, _ = fmt.Sscanf(stepStr, "%d", &step)
 			steps, exists := loadedTranscripts[id]
@@ -148,6 +181,12 @@ func checkContent(contentDir, dataDir string) error {
 				errors = append(errors, fmt.Sprintf("%s: step %d in transcript %q not found", path, step, id))
 			}
 		}
+		if zolaSyntaxRegex.MatchString(content) {
+			errors = append(errors, fmt.Sprintf("%s: Zola syntax ({%% … %%} or an @/ link) is not rendered by Hugo; use the transcript shortcode and relative .md links", path))
+		}
+		if strays := len(strayTranscriptRegex.FindAllString(content, -1)); strays != len(matches) {
+			errors = append(errors, fmt.Sprintf("%s: %d transcript call(s) not in the form {{< transcript id=\"…\" step=\"N\" >}}", path, strays-len(matches)))
+		}
 
 		// D2: commands and output on the site come from transcripts. Every
 		// guide and the FAQ is checked; only the pages in handTypedAllowed may
@@ -155,12 +194,10 @@ func checkContent(contentDir, dataDir string) error {
 		rel, _ := filepath.Rel(contentDir, path)
 		rel = filepath.ToSlash(rel)
 		if (strings.HasPrefix(rel, "guides/") || strings.HasPrefix(rel, "faq/")) && !handTypedAllowed[rel] {
-			for _, b := range forbiddenBlockRegex.FindAllStringSubmatch(content, -1) {
-				for _, line := range strings.Split(b[1], "\n") {
-					line = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "$ "))
-					if strings.HasPrefix(line, "wtg ") && !allowedHandTypedCommand(line) {
-						errors = append(errors, fmt.Sprintf("%s: found hand-typed command block %q instead of transcript shortcode", path, line))
-					}
+			for _, line := range shellBlocks(content) {
+				line = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "$ "))
+				if strings.HasPrefix(line, "wtg ") && !allowedHandTypedCommand(line) {
+					errors = append(errors, fmt.Sprintf("%s: found hand-typed command block %q instead of transcript shortcode", path, line))
 				}
 			}
 		}

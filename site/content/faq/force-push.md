@@ -6,4 +6,4 @@ weight = 40
 
 `wtg` is designed to never overwrite remote history automatically. If a branch has diverged (for example after a `wtg rebase`), `wtg push` reports the divergence and shows you the explicit command to run if you wish to overwrite:
 
-{% set id = "sync-and-rebase" %}{% set step = 3 %}{% include "transcript.html" %}
+{{< transcript id="sync-and-rebase" step="3" >}}

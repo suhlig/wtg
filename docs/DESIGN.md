@@ -35,14 +35,18 @@ Each decision below has its own record in [`adr/`](adr/), carrying the original 
 | [0025](adr/0025-dot-repo-arguments.md) | `.` and path-like arguments name the repo or workspace containing the target path, resolved to a canonical short name before name matching |
 | [0026](adr/0026-network-timeout-and-slow-repo-visibility.md) | Network git and gh calls time out (`git.network_timeout`); `exec --timeout` is opt-in; slow repos are named in progress output, and Ctrl-C reports what it was waiting for |
 | [0027](adr/0027-scenario-docs-site.md) | Scenario-based documentation generated from the real binary by a Ginkgo acceptance suite, a generated reference, and a Zola site on GitHub Pages; ADRs stay in `docs/` on `main` |
+| [0028](adr/0028-hugo-docs-site-generator.md) | The documentation site is built with Hugo, pinned as a Go tool in `go.mod`, so that building it needs Go and nothing else; replaces Zola from ADR 0027 D13 |
 
 ## Open work
 
-Work a decision deliberately left out, collected in one place instead of buried in the records. Each item links to the ADR that explains it; **the ADR is authoritative** — when an item is picked up, reshaped, or dropped, change the record first, then this list. This mirrors the `## Follow-ups` sections: ADR 0013's two follow-ups (v2 and v3), ADR 0019's three, ADR 0024's follow-ups, and ADR 0025's follow-ups (`.` completion and path arguments) are done. ADR 0026 has none. ADR 0027 is implemented; its follow-ups are listed below.
+Work a decision deliberately left out, collected in one place instead of buried in the records. Each item links to the ADR that explains it; **the ADR is authoritative** — when an item is picked up, reshaped, or dropped, change the record first, then this list. This mirrors the `## Follow-ups` sections: ADR 0013's two follow-ups (v2 and v3), ADR 0019's three, ADR 0024's follow-ups, and ADR 0025's follow-ups (`.` completion and path arguments) are done. ADR 0026 has none. ADR 0027 is implemented; its follow-ups are listed below, together with those of ADR 0028.
 
 - **`NO_COLOR` and `TERM=dumb`**: wtg colours piped output today ([ADR 0027](adr/0027-scenario-docs-site.md) D6, Follow-ups). User-facing; needs a `CHANGELOG.md` entry.
 - **Committed golden transcripts**, if reviewing output changes through the site artefact proves too weak ([ADR 0027](adr/0027-scenario-docs-site.md) D5).
 - **Migrating the unit tests to Ginkgo**, as a separate decision ([ADR 0027](adr/0027-scenario-docs-site.md) D8).
 - **Per-release versions of the site** ([ADR 0027](adr/0027-scenario-docs-site.md) D13).
 - **Man pages** from the command-tree walker ([ADR 0027](adr/0027-scenario-docs-site.md) D9).
+- **External link check** in the Pages workflow, which Zola's `check` used to do ([ADR 0028](adr/0028-hugo-docs-site-generator.md) D5, Follow-ups).
+- **Internal anchor check** in the link render hook, if more pages link to anchors ([ADR 0028](adr/0028-hugo-docs-site-generator.md), Follow-ups).
+- **Drop the `gorilla/websocket` pin** in `go.mod` once Hugo requires a fixed version ([ADR 0028](adr/0028-hugo-docs-site-generator.md) D3).
 

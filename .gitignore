@@ -36,5 +36,8 @@ coverage.out
 site/data/transcripts/
 .transcripts.sha
 
-# Zola build output
+# Site build output
 site/public/
+site/resources/
+site/.hugo_build.lock
+.hugo-check

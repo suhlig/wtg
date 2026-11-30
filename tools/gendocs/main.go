@@ -91,7 +91,7 @@ weight = 10
 
 # CLI Reference
 
-` + app.Usage + `
+` + escapeText(app.Usage) + `
 
 ## Global Flags
 
@@ -117,7 +117,7 @@ func renderCommand(b *bytes.Buffer, parent string, c *cli.Command, level int) {
 
 	fmt.Fprintf(b, "%s `%s`\n\n", heading, fullName)
 	if c.Usage != "" {
-		fmt.Fprintf(b, "**%s**\n\n", c.Usage)
+		fmt.Fprintf(b, "**%s**\n\n", escapeText(c.Usage))
 	}
 
 	// Synopsis
@@ -131,7 +131,7 @@ func renderCommand(b *bytes.Buffer, parent string, c *cli.Command, level int) {
 	fmt.Fprintf(b, "```sh\n%s\n```\n\n", synopsis)
 
 	if c.Description != "" {
-		fmt.Fprintf(b, "%s\n\n", strings.TrimSpace(c.Description))
+		fmt.Fprintf(b, "%s\n\n", escapeText(strings.TrimSpace(c.Description)))
 	}
 
 	if len(c.Flags) > 0 {
@@ -183,13 +183,24 @@ func renderFlagsTable(b *bytes.Buffer, flags []cli.Flag) {
 		if defaultCol != "" {
 			defaultCol = "`" + defaultCol + "`"
 		}
-		descCol := info.Description
+		descCol := escapeText(info.Description)
 		if info.EnvVar != "" {
 			descCol += " (env: `" + info.EnvVar + "`)"
 		}
 		fmt.Fprintf(b, "| %s | %s | %s | %s |\n", flagCol, aliasCol, defaultCol, descCol)
 	}
 	b.WriteString("\n")
+}
+
+// escapeText makes text from the command tree safe to put into Markdown that is
+// rendered without raw HTML (ADR 0028 D6): placeholders such as <repo> are
+// prose, not tags. Text inside backtick code spans is left as it is.
+func escapeText(s string) string {
+	parts := strings.Split(s, "`")
+	for i := 0; i < len(parts); i += 2 { // even parts are outside code spans
+		parts[i] = strings.NewReplacer("<", "&lt;", ">", "&gt;").Replace(parts[i])
+	}
+	return strings.Join(parts, "`")
 }
 
 func extractFlagInfo(f cli.Flag) flagInfo {
@@ -244,8 +255,8 @@ func extractFlagInfo(f cli.Flag) flagInfo {
 func formatSources(sources cli.ValueSourceChain) string {
 	var envs []string
 	for _, s := range sources.Chain {
-		if strings.HasPrefix(s.String(), "environment variable ") {
-			envs = append(envs, strings.TrimPrefix(s.String(), "environment variable "))
+		if after, ok := strings.CutPrefix(s.String(), "environment variable "); ok {
+			envs = append(envs, after)
 		} else {
 			envs = append(envs, s.String())
 		}

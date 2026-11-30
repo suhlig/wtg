@@ -13,12 +13,12 @@ weight = 30
 
 Here the workspace has one commit that exists on no remote, and the command runs without a terminal:
 
-{% set id = "refusals" %}{% set step = 2 %}{% include "transcript.html" %}
+{{< transcript id="refusals" step="2" >}}
 
 `--dry-run` shows what would be removed without asking or changing anything:
 
-{% set id = "refusals" %}{% set step = 3 %}{% include "transcript.html" %}
+{{< transcript id="refusals" step="3" >}}
 
 To force-delete branches and ignore unmerged commits, use `wtg delete -D` (or `--yes` in scripts).
 
-If the pull requests were squash-merged on GitHub, `wtg delete -d` recognises that; see [Cleaning Up after a Squash Merge](@/guides/delete-merged-pr.md).
+If the pull requests were squash-merged on GitHub, `wtg delete -d` recognises that; see [Cleaning Up after a Squash Merge](../guides/delete-merged-pr.md).

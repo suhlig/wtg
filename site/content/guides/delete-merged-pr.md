@@ -3,13 +3,15 @@ title = "Cleaning Up after a Squash Merge"
 description = "My pull requests were squash-merged on GitHub; why can wtg delete the branches?"
 weight = 47
 
-[extra]
+[params]
 nav_title = "After a Squash Merge"
 +++
 
 Your reviewer merged the pull requests with GitHub's squash button, and GitHub deleted the branches on `origin`. This guide shows why `wtg delete -d` still removes your local branches, and when it would not.
 
-<p class="note"><strong>Note:</strong> <code>gh</code> is simulated here; git is real. The two pull requests were opened with <code>wtg land</code>, and then squash-merged and marked merged outside wtg.</p>
+{{< note >}}
+**Note:** `gh` is simulated here; git is real. The two pull requests were opened with `wtg land`, and then squash-merged and marked merged outside wtg.
+{{< /note >}}
 
 ## Why git alone would hesitate
 
@@ -19,13 +21,13 @@ A squash merge writes a new commit on `main`. Your feature commits are not ances
 
 `-d` deletes a branch only when no commit exists on it alone. Before refusing, wtg asks `gh` about the branch's pull request. A merged pull request whose head is exactly the branch tip means the work is upstream, and the row names it:
 
-{% set id = "delete-merged-pr" %}{% set step = 1 %}{% include "transcript.html" %}
+{{< transcript id="delete-merged-pr" step="1" >}}
 
 ## 2. Nothing Left Behind
 
 The workspace is gone, and so is the branch in the main clone:
 
-{% set id = "delete-merged-pr" %}{% set step = 2 %}{% include "transcript.html" %}
+{{< transcript id="delete-merged-pr" step="2" >}}
 
 ## When wtg keeps the branch
 

@@ -13,10 +13,6 @@ on:
 permissions:
   contents: read
 
-env:
-  ZOLA_VERSION: v0.23.6
-  ZOLA_SHA256: 8f5132b3522412d04e395e0b25f6d68613ad272a873e54a2b3ebf664873024a4
-
 jobs:
   build:
     name: Build & Verify Documentation
@@ -29,7 +25,6 @@ jobs:
         uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-          cache: true
 
       - name: Generate transcripts, reference and verify documentation
         run: make docs
@@ -37,19 +32,11 @@ jobs:
       - name: Check transcripts are reproducible (ADR 0027 D5)
         run: make check-determinism
 
-      - name: Install Zola (pinned, checksum verified)
-        run: |
-          curl -sSfL -o zola.tar.gz "https://github.com/getzola/zola/releases/download/${ZOLA_VERSION}/zola-${ZOLA_VERSION}-x86_64-unknown-linux-gnu.tar.gz"
-          echo "${ZOLA_SHA256}  zola.tar.gz" | sha256sum -c -
-          tar -xzf zola.tar.gz zola
-          sudo mv zola /usr/local/bin/zola
-          zola --version
+      - name: Check the pinned Hugo for known vulnerabilities (ADR 0028 D3)
+        run: make check-site-tool
 
-      - name: Check and build site
-        working-directory: site
-        run: |
-          zola check
-          zola build --force -o public
+      - name: Build site (fails on broken links, missing transcripts and warnings)
+        run: make site
 
       - name: Upload Artifact
         uses: actions/upload-pages-artifact@v5

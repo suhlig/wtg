@@ -1,0 +1,15 @@
+{{ define "main" }}
+<article class="prose">
+  <header class="page-header">
+    <h1>{{ .Title }}</h1>
+    {{ with .Description }}<p class="page-description">{{ . }}</p>{{ end }}
+  </header>
+  {{ .Content }}
+  {{ if eq .Section "guides" }}
+  <nav class="pager" aria-label="Guides">
+    {{ with .NextInSection }}<a class="pager-prev" href="{{ .RelPermalink }}"><span>Previous</span>{{ .Title }}</a>{{ else }}<span></span>{{ end }}
+    {{ with .PrevInSection }}<a class="pager-next" href="{{ .RelPermalink }}"><span>Next</span>{{ .Title }}</a>{{ else }}<span></span>{{ end }}
+  </nav>
+  {{ end }}
+</article>
+{{ end }}

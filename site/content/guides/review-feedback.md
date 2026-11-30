@@ -3,19 +3,21 @@ title = "Review Feedback after the Workspace Is Gone"
 description = "The pull requests are open and I cleaned up; now the reviewer asks for a change."
 weight = 45
 
-[extra]
+[params]
 nav_title = "Review Feedback"
 +++
 
 You opened the pull requests with `wtg land`, deleted the workspace to keep your disk tidy, and now a reviewer asks for a change. The workspace is gone, but the branch is on `origin`, and that is all you need.
 
-<p class="note"><strong>Note:</strong> <code>gh</code> is simulated here; git is real. The pull request URL comes from a stand-in for the GitHub CLI.</p>
+{{< note >}}
+**Note:** `gh` is simulated here; git is real. The pull request URL comes from a stand-in for the GitHub CLI.
+{{< /note >}}
 
 ## 1. The Workspace Is Gone
 
 `delete -d` removes the worktrees and deletes the branches whose work is not lost:
 
-{% set id = "review-feedback" %}{% set step = 1 %}{% include "transcript.html" %}
+{{< transcript id="review-feedback" step="1" >}}
 
 The local branch was deleted because every commit on it also exists on `origin`.
 
@@ -23,21 +25,21 @@ The local branch was deleted because every commit on it also exists on `origin`.
 
 Use the same workspace name and repo. The branch does not exist locally any more, so wtg creates it from `origin/my-feature` and sets up tracking:
 
-{% set id = "review-feedback" %}{% set step = 2 %}{% include "transcript.html" %}
+{{< transcript id="review-feedback" step="2" >}}
 
 The commit the reviewer saw is there:
 
-{% set id = "review-feedback" %}{% set step = 3 %}{% include "transcript.html" %}
+{{< transcript id="review-feedback" step="3" >}}
 
 ## 3. Pushing the Follow-up
 
 Make the change and commit it. `push` sends it to the same branch, so the pull request updates:
 
-{% set id = "review-feedback" %}{% set step = 4 %}{% include "transcript.html" %}
+{{< transcript id="review-feedback" step="4" >}}
 
 `land` is safe to run again; it finds the open pull request instead of creating a second one:
 
-{% set id = "review-feedback" %}{% set step = 5 %}{% include "transcript.html" %}
+{{< transcript id="review-feedback" step="5" >}}
 
 ### What you have now
 

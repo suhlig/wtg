@@ -2,6 +2,8 @@ package main
 
 import (
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -20,5 +22,50 @@ func TestCheckDocs(t *testing.T) {
 
 	if err := checkContent("../../site/content", "../../site/data/transcripts"); err != nil {
 		t.Fatalf("checkContent failed: %v", err)
+	}
+}
+
+func TestCheckContentShortcodes(t *testing.T) {
+	data := t.TempDir()
+	if err := os.WriteFile(filepath.Join(data, "demo.json"), []byte(`{"id":"demo","steps":[{"index":1},{"index":2}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	for name, tc := range map[string]struct {
+		page    string
+		wantErr string
+	}{
+		"known step":       {page: `{{< transcript id="demo" step="2" >}}`},
+		"tight spacing":    {page: `{{<transcript id="demo" step="1">}}`},
+		"unknown id":       {page: `{{< transcript id="nope" step="1" >}}`, wantErr: `transcript "nope" not found`},
+		"unknown step":     {page: `{{< transcript id="demo" step="3" >}}`, wantErr: `step 3 in transcript "demo" not found`},
+		"unquoted step":    {page: `{{< transcript id="demo" step=1 >}}`, wantErr: "not in the form"},
+		"old zola include": {page: `{% set id = "demo" %}{% set step = 1 %}{% include "transcript.html" %}`, wantErr: "Zola syntax"},
+		"old zola link":    {page: "[x](@/guides/y.md)", wantErr: "Zola syntax"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			content := t.TempDir()
+			if err := os.MkdirAll(filepath.Join(content, "guides"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(content, "guides", "page.md"), []byte("+++\ntitle = \"x\"\n+++\n\n"+tc.page+"\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			err := checkContent(content, data)
+			switch {
+			case tc.wantErr == "" && err != nil:
+				t.Fatalf("unexpected error: %v", err)
+			case tc.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tc.wantErr)):
+				t.Fatalf("error = %v, want it to contain %q", err, tc.wantErr)
+			}
+		})
+	}
+}
+
+func TestShellBlocks(t *testing.T) {
+	page := "wtg prose after a fence\n\n```\nplain block\n```\nwtg prose right after the fence\n\n```bash\nwtg land\n```\n\n```toml\nwtg = 1\n```\n"
+	got := strings.Join(shellBlocks(page), "|")
+	if want := "plain block|wtg land"; got != want {
+		t.Fatalf("shellBlocks = %q, want %q", got, want)
 	}
 }
