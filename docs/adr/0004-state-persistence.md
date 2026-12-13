@@ -2,7 +2,7 @@
 
 > Converted from a previous version of [`docs/DESIGN.md`](../DESIGN.md). The text is essentially unchanged aside from the framing, metadata, cross-references, and line wrapping.
 
-- Status: Accepted
+- Status: Accepted (location amended by [ADR 0045](0045-state-lives-with-the-workspace.md), proposed)
 - Date: 2026-03-27
 - Author: Geoff Amey
 
@@ -42,4 +42,8 @@ State files are hints, not ground truth. Every command that reads space state va
 
 If a worktree directory is deleted externally, the data inside it is gone. There is nothing to restore. "Repair" in this context means cleaning up stale references, not recovering data.
 
-**`git worktree repair`** (added in git 2.29) is attempted automatically in the relevant case. If git is too old, the error output from git will include the unknown-subcommand message; `wtg` catches this and prints manual recovery instructions instead.
+**`git worktree repair`** (added in git 2.29) is attempted automatically in the relevant case. If git is too old, the error output from git will include the unknown-subcommand message; `wtg` catches it and prints manual recovery instructions instead.
+
+## Amendment
+
+[ADR 0045](0045-state-lives-with-the-workspace.md) (proposed) changes where the authoritative file lives: `<workspace>/.wtg/state.yaml`, with a small, regenerable XDG index as a cache. The schema above and the validation/auto-heal rules remain authoritative. The reason given at the top for storing state outside the workspace is preserved by the index, which still lets wtg report a workspace that was deleted outside the tool; without the index, `git worktree list` and the branches remain ordinary and recoverable. If ADR 0045 is accepted, the location paragraph at the top is superseded and the rest of this record stands.
