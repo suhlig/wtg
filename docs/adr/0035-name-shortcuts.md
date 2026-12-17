@@ -1,6 +1,6 @@
 # ADR 0035: Name shortcuts `@`, `^`, `-`, and `pr:N`
 
-- Status: Proposed
+- Status: Rejected (not needed)
 - Date: 2026-12-13
 - Author: Steffen Uhlig
 

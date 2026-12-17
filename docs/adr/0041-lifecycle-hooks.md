@@ -1,6 +1,6 @@
 # ADR 0041: A lifecycle hook framework
 
-- Status: Proposed
+- Status: Postponed (maybe later)
 - Date: 2026-12-13
 - Author: Steffen Uhlig
 

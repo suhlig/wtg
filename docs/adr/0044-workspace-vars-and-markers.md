@@ -1,6 +1,6 @@
 # ADR 0044: Per-workspace variables and markers
 
-- Status: Proposed
+- Status: Rejected (use gh if needed)
 - Date: 2026-12-13
 - Author: Steffen Uhlig
 
@@ -60,7 +60,7 @@ Variables survive `add` and `remove` of repos. Removing the last reference to a 
 The current store is `$XDG_DATA_HOME/wtg/spaces` (default `~/.local/share/wtg/spaces`), a singleton data home for every workspace (`internal/state/state.go`). This ADR's variables make that store more valuable and therefore make the singleton more visible. Three options, to be decided separately:
 
 1. **Keep XDG.** One index, fast `wtg status`, no discovery scan. The cost is the global data home, stale entries when a workspace is removed by hand, and a workspace that is not self-describing.
-2. **Workspace-local state.** Store the file at `<workspace>/.wtg/state.yaml` (or `state.toml`), discover workspaces by scanning `spaces.root_dir` and by walking up from the current directory, and keep the XDG file only as a cache that can be rebuilt. This makes a workspace portable and self-describing, removes stale entries, and deletes state with the directory. It needs path repair for moved workspaces and a hidden directory in the workspace. This is the proposal most consistent with the objection to a singleton data home, and [ADR 0045](0045-state-lives-with-the-workspace.md) now specifies it.
+2. **Workspace-local state.** Store the file at `<workspace>/.wtg/state.yaml` (or `state.toml`), discover workspaces by scanning `spaces.root_dir` and by walking up from the current directory, and keep the XDG file only as a cache that can be rebuilt. This makes a workspace portable and self-describing, removes stale entries, and deletes state with the directory. It needs path repair for moved workspaces and a hidden directory in the workspace. This is the proposal most consistent with the objection to a singleton data home, and [ADR 0045](0045-state-lives-with-the-workspace.md) specifies it and is accepted.
 3. **An anchor repo's git config.** Rejected: a workspace spans repos, there is no natural anchor, and a repo can be archived or deleted while the workspace remains.
 
 The direction suggested for discussion is to separate three stores: user configuration stays in XDG (it is genuinely user-wide), workspace state becomes workspace-local, and per-clone facts stay in git config. That preserves [ADR 0022](0022-no-tool-dependency.md) D3 (state loss is recoverable from `git worktree list`) and makes the global store optional.
@@ -85,7 +85,7 @@ The direction suggested for discussion is to separate three stores: user configu
 
 - Workspaces can carry the context users already keep in their heads or in external notes.
 - The state file gains fields with `omitempty`, so existing files load unchanged.
-- If the state-store move is accepted, this ADR is the natural place to record the migration and the new discovery rules.
+- [ADR 0045](0045-state-lives-with-the-workspace.md) is accepted and records the migration and the new discovery rules.
 
 ## Without wtg ([ADR 0022](0022-no-tool-dependency.md))
 
@@ -93,6 +93,6 @@ Variables and markers are user-local notes. They are never written to a reposito
 
 ## Follow-ups
 
-- The state-store question is specified in [ADR 0045](0045-state-lives-with-the-workspace.md); if accepted, implement its migration and discovery rules.
+- The state-store question is settled by [ADR 0045](0045-state-lives-with-the-workspace.md), which is accepted; implement its migration and discovery rules.
 - Define the variable key/value validation and the marker width cap.
 - Add `var` and `mark` to the CLI reference and show the marker in `wtg status`.

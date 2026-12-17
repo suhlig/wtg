@@ -4,14 +4,14 @@ Decisions and rationale for contributors. The code is the source of truth for si
 
 ## Architecture Decision Records
 
-Each decision below has its own record in [`adr/`](adr/), carrying the original context, rationale, and alternatives. The records were retroactively numbered for the decisions that predate the ADR practice; new decisions continue from there. ADRs 0029–0045 are proposals under discussion and carry `Status: Proposed`; the earlier records are `Accepted`. ADRs 0029–0045 came out of analyzing and comparing wtg with Worktrunk (`wt`, [worktrunk.dev](https://worktrunk.dev), source [github.com/max-sixty/worktrunk](https://github.com/max-sixty/worktrunk)), a single-repo worktree CLI for parallel AI agents; references to it in those records are background for the discussion, not a commitment to copy its design.
+Each decision below has its own record in [`adr/`](adr/), carrying the original context, rationale, and alternatives. The records were retroactively numbered for the decisions that predate the ADR practice; new decisions continue from there. ADRs 0029–0045 record the outcome of that comparison: five were accepted (0031, 0032, 0034, 0040, 0045), nine rejected, and three postponed; the earlier records are `Accepted`. ADRs 0029–0045 came out of analyzing and comparing wtg with Worktrunk (`wt`, [worktrunk.dev](https://worktrunk.dev), source [github.com/max-sixty/worktrunk](https://github.com/max-sixty/worktrunk)), a single-repo worktree CLI for parallel AI agents; references to it in those records are background for the discussion, not a commitment to copy its design.
 
 | ADR | Decision |
 |-----|----------|
 | [0001](adr/0001-library-choices.md) | Library choices, including using system `git` instead of go-git |
 | [0002](adr/0002-git-abstraction-layer.md) | A single git `Runner` abstraction over system git |
 | [0003](adr/0003-transactions-saga-pattern.md) | Pre-flight plus saga rollback for mutating commands |
-| [0004](adr/0004-state-persistence.md) | Space state persisted outside the workspace (location amended by [ADR 0045](adr/0045-state-lives-with-the-workspace.md), proposed) |
+| [0004](adr/0004-state-persistence.md) | Space state persisted outside the workspace (location amended by [ADR 0045](adr/0045-state-lives-with-the-workspace.md)) |
 | [0005](adr/0005-repository-discovery.md) | Repository discovery, short names, and staged name resolution |
 | [0006](adr/0006-worktree-layout.md) | Worktree layout mirrors the repo short name |
 | [0007](adr/0007-branch-strategy.md) | One shared branch per space, with branch conflict rules |
@@ -36,29 +36,29 @@ Each decision below has its own record in [`adr/`](adr/), carrying the original 
 | [0026](adr/0026-network-timeout-and-slow-repo-visibility.md) | Network git and gh calls time out (`git.network_timeout`); `exec --timeout` is opt-in; slow repos are named in progress output, and Ctrl-C reports what it was waiting for |
 | [0027](adr/0027-scenario-docs-site.md) | Scenario-based documentation generated from the real binary by a Ginkgo acceptance suite, a generated reference, and a Zola site on GitHub Pages; ADRs stay in `docs/` on `main` |
 | [0028](adr/0028-hugo-docs-site-generator.md) | The documentation site is built with Hugo, pinned as a Go tool in `go.mod`, so that building it needs Go and nothing else; replaces Zola from ADR 0027 D13 |
-| [0029](adr/0029-shell-integration-and-switch.md) | Proposed: `wtg switch` plus a generated `wtg shell init` wrapper for `wcd`, without intercepting every invocation |
-| [0030](adr/0030-interactive-workspace-picker.md) | Proposed: an interactive picker over workspaces with local previews and a non-interactive fallback |
-| [0031](adr/0031-json-output.md) | Proposed: stable `--format=json` schemas for status, previews, and later mutating commands |
-| [0032](adr/0032-no-color-and-non-tty.md) | Proposed: honour `NO_COLOR` and `TERM=dumb`, and disable color and decoration when stdout is not a terminal |
-| [0033](adr/0033-pr-aware-workspaces.md) | Proposed: reconstruct a workspace from existing pull requests, with per-repo branch overrides as the central question |
-| [0034](adr/0034-bulk-prune.md) | Proposed: `wtg prune` finds integrated workspaces with local merge checks and removes them safely |
-| [0035](adr/0035-name-shortcuts.md) | Proposed: `@`, `-`, `^`, and `pr:N` shortcuts, resolved before name matching |
-| [0036](adr/0036-global-chdir-and-config-overrides.md) | Proposed: global `-C` and repeatable `--config-set` for location-independent, in-memory configuration |
-| [0037](adr/0037-terminal-width-and-minimal.md) | Proposed: terminal-width-aware column dropping, `--minimal` and `--wide`, and full output when piped |
-| [0038](adr/0038-statusline.md) | Proposed: `wtg statusline` for shells and agents, local by default with JSON output |
-| [0039](adr/0039-reap-processes-on-delete.md) | Proposed: opt-in `delete --reap` stops processes whose cwd is inside a removed worktree, leaving interactive terminals alone |
-| [0040](adr/0040-default-branch-detection.md) | Proposed: one default-branch resolver, cached in `git config --local wtg.defaultBranch`, with an explicit override |
-| [0041](adr/0041-lifecycle-hooks.md) | Proposed: typed `pre-`/`post-` lifecycle hooks with named commands, templates, background post-hooks, and user-local configuration |
-| [0042](adr/0042-llm-messages.md) | Proposed: optional LLM-generated commit messages, PR text, and summaries via an external command, never a bundled provider |
-| [0043](adr/0043-copy-on-write-seeding.md) | Proposed: copy-on-write seeding of explicitly listed ignored files to warm per-repo caches |
-| [0044](adr/0044-workspace-vars-and-markers.md) | Proposed: user-local workspace variables and markers, plus the open question of moving workspace state out of the XDG singleton |
-| [0045](adr/0045-state-lives-with-the-workspace.md) | Proposed: move the authoritative workspace state to `<workspace>/.wtg/state.yaml`, keep a regenerable XDG index as a cache, and amend ADR 0004 |
+| [0029](adr/0029-shell-integration-and-switch.md) | Rejected: `wtg switch` plus a generated `wtg shell init` wrapper for `wcd`; tmux is used instead |
+| [0030](adr/0030-interactive-workspace-picker.md) | Rejected: an interactive picker over workspaces with local previews; tmux is used instead |
+| [0031](adr/0031-json-output.md) | Accepted: stable `--format=json` schemas for status, previews, and later mutating commands |
+| [0032](adr/0032-no-color-and-non-tty.md) | Accepted: honour `NO_COLOR` and `TERM=dumb`, and disable color and decoration when stdout is not a terminal |
+| [0033](adr/0033-pr-aware-workspaces.md) | Rejected: reconstruct a workspace from existing pull requests; tmux is used instead |
+| [0034](adr/0034-bulk-prune.md) | Accepted: `wtg prune` finds integrated workspaces with local merge checks and removes them safely |
+| [0035](adr/0035-name-shortcuts.md) | Rejected: `@`, `-`, `^`, and `pr:N` shortcuts; not needed |
+| [0036](adr/0036-global-chdir-and-config-overrides.md) | Rejected for now: global `-C` and repeatable `--config-set`; revisit if the need arises |
+| [0037](adr/0037-terminal-width-and-minimal.md) | Postponed: terminal-width-aware column dropping, `--minimal` and `--wide`, and full output when piped |
+| [0038](adr/0038-statusline.md) | Rejected: `wtg statusline` for shells and agents; not needed |
+| [0039](adr/0039-reap-processes-on-delete.md) | Postponed: opt-in `delete --reap` stops processes whose cwd is inside a removed worktree |
+| [0040](adr/0040-default-branch-detection.md) | Accepted: one default-branch resolver, cached in `git config --local wtg.defaultBranch`, with an explicit override |
+| [0041](adr/0041-lifecycle-hooks.md) | Postponed: typed `pre-`/`post-` lifecycle hooks with named commands, templates, background post-hooks, and user-local configuration |
+| [0042](adr/0042-llm-messages.md) | Rejected: optional LLM-generated commit messages, PR text, and summaries; not needed, can be done in the agent |
+| [0043](adr/0043-copy-on-write-seeding.md) | Rejected: copy-on-write seeding of explicitly listed ignored files; not needed |
+| [0044](adr/0044-workspace-vars-and-markers.md) | Rejected: user-local workspace variables and markers; use `gh` if needed (the state-store move lives in ADR 0045) |
+| [0045](adr/0045-state-lives-with-the-workspace.md) | Accepted (high priority): move the authoritative workspace state to `<workspace>/.wtg/state.yaml`, keep a regenerable XDG index as a cache, and amend ADR 0004 |
 
 ## Open work
 
 Work a decision deliberately left out, collected in one place instead of buried in the records. Each item links to the ADR that explains it; **the ADR is authoritative** — when an item is picked up, reshaped, or dropped, change the record first, then this list. This mirrors the `## Follow-ups` sections: ADR 0013's two follow-ups (v2 and v3), ADR 0019's three, ADR 0024's follow-ups, and ADR 0025's follow-ups (`.` completion and path arguments) are done. ADR 0026 has none. ADR 0027 is implemented; its follow-ups are listed below, together with those of ADR 0028.
 
-- **`NO_COLOR` and `TERM=dumb`**: wtg colours piped output today ([ADR 0027](adr/0027-scenario-docs-site.md) D6, Follow-ups). [ADR 0032](adr/0032-no-color-and-non-tty.md) proposes the fix; until it is accepted, this remains open. User-facing; needs a `CHANGELOG.md` entry.
+- **`NO_COLOR` and `TERM=dumb`**: wtg colours piped output today ([ADR 0027](adr/0027-scenario-docs-site.md) D6, Follow-ups). [ADR 0032](adr/0032-no-color-and-non-tty.md) is accepted; implementing it is the remaining work. User-facing; needs a `CHANGELOG.md` entry.
 - **Committed golden transcripts**, if reviewing output changes through the site artefact proves too weak ([ADR 0027](adr/0027-scenario-docs-site.md) D5).
 - **Migrating the unit tests to Ginkgo**, as a separate decision ([ADR 0027](adr/0027-scenario-docs-site.md) D8).
 - **Per-release versions of the site** ([ADR 0027](adr/0027-scenario-docs-site.md) D13).

@@ -1,6 +1,6 @@
 # ADR 0034: Bulk prune with local merge detection
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-13
 - Author: Steffen Uhlig
 
@@ -23,11 +23,11 @@ wtg prune --delete-branch
 
 ## Decisions
 
-### D1. A candidate is a workspace whose every branch member is integrated (proposed)
+### D1. A candidate is a workspace whose every branch member is integrated (decided)
 
 A workspace is a prune candidate when every repo that carries a workspace branch is integrated into its effective base, the worktrees are clean, and no branch has commits that exist only locally. Symlinks (`always.repos`) and read-only members ([ADR 0024](0024-read-only-workspace-members.md)) are ignored: they have no workspace branch to integrate. A repo with a changed `always.secrets` copy is kept, exactly as `wtg delete` keeps it.
 
-### D2. Integration is decided locally first, with `gh` as a fallback (proposed)
+### D2. Integration is decided locally first, with `gh` as a fallback (decided)
 
 The local checks, in order, mirror worktrunk's model and are all read-only git commands:
 
@@ -40,23 +40,23 @@ The local checks, in order, mirror worktrunk's model and are all read-only git c
 
 Only when all six are inconclusive does wtg consult `gh` for a merged PR, and only with `--check-pr`; `--offline` forbids the network entirely. The merged-PR check already exists in `internal/cmd/delete.go`; this ADR reuses it rather than duplicating the logic.
 
-### D3. `--min-age` defaults to 24 hours (proposed)
+### D3. `--min-age` defaults to 24 hours (decided)
 
 A workspace created from the default branch and immediately landed can look “integrated” because its branch points at the same commit. Prune skips workspaces younger than `--min-age` (default `24h`; `0` disables the guard). Age is taken from `Space.CreatedAt`, which state already records. Unlike worktrunk, a branch without a worktree is not a candidate: wtg prunes workspaces, not arbitrary branches.
 
-### D4. Nothing destructive happens without the existing safety gates (proposed)
+### D4. Nothing destructive happens without the existing safety gates (decided)
 
 `prune` calls the same per-repo warning and confirmation code as `delete`, and honours `--yes` only where `delete` does. It never force-deletes a branch (`-D` is not exposed). `--delete-branch` and `--no-delete-branch` map to `delete -d` and the default. A declined prompt exits non-zero, so `wtg prune && …` stops.
 
-### D5. `--dry-run` is the first implementation (proposed)
+### D5. `--dry-run` is the first implementation (decided)
 
 The command is added to `dryRunCommands` in `main.go` and goes through the recorder from [ADR 0021](0021-dry-run.md). The dry run prints the candidate, the reason it qualifies (which check matched), the effective base, and what would be deleted. This is also the acceptance-test oracle: the test asserts the plan and then that the live run performs exactly that plan.
 
-### D6. Per-workspace work runs in parallel (proposed)
+### D6. Per-workspace work runs in parallel (decided)
 
 The read-only checks for different workspaces are independent, so they follow [ADR 0023](0023-parallelism-policy.md). Deletions run in parallel with indexed results, and output is rendered in workspace order. The current worktree, if the user is inside a workspace being pruned, is deleted last and the command warns that the shell is left in a removed directory, as `delete` does today.
 
-### D7. Output and exit status are explicit (proposed)
+### D7. Output and exit status are explicit (decided)
 
 The table has one row per workspace: `pruned`, `kept — <reason>`, or `would prune — <reason>`. The exit code is non-zero if any candidate was kept because of a warning (dirty, unpushed, changed secret), so a user can fix and rerun. Clean workspaces that were simply younger than `--min-age` are not errors and do not change the exit code.
 
@@ -66,7 +66,7 @@ The table has one row per workspace: `pruned`, `kept — <reason>`, or `would pr
 - Should `prune` also remove *branches* that have no workspace and are integrated? That turns it into a branch cleaner, which wtg has never been; keep it workspace-scoped.
 - Should `--check-pr` be the default when `gh` is available? It is a network call per unresolved workspace; local checks should resolve almost everything.
 - How should a workspace with a mix of integrated and unintegrated repos be reported? It is not a candidate; the row names the repos still ahead.
-- Should `prune` respect a marker such as `wtg mark … keep`? That would need [ADR 0044](0044-workspace-vars-and-markers.md) and is probably unnecessary in v1.
+- Should `prune` respect a marker such as `wtg mark … keep`? Workspace markers were rejected ([ADR 0044](0044-workspace-vars-and-markers.md)), so this is unnecessary in v1.
 
 ## Alternatives considered
 

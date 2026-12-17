@@ -1,6 +1,6 @@
 # ADR 0039: Reap processes when a workspace is deleted
 
-- Status: Proposed
+- Status: Postponed (maybe later)
 - Date: 2026-12-13
 - Author: Steffen Uhlig
 

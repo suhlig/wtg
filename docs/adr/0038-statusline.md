@@ -1,6 +1,6 @@
 # ADR 0038: A `wtg statusline` for shells and agents
 
-- Status: Proposed
+- Status: Rejected (not needed)
 - Date: 2026-12-13
 - Author: Steffen Uhlig
 

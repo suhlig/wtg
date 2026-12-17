@@ -1,6 +1,6 @@
 # ADR 0045: Workspace state lives with the workspace
 
-- Status: Proposed
+- Status: Accepted (high priority)
 - Date: 2026-12-13
 - Author: Steffen Uhlig
 
@@ -32,13 +32,13 @@ wtg state forget old     # drop a hand-deleted workspace from the index
 
 ## Decisions
 
-### D1. The authoritative file is `<workspace>/.wtg/state.yaml` (proposed)
+### D1. The authoritative file is `<workspace>/.wtg/state.yaml` (decided)
 
 `state.Space` moves into a private `.wtg` directory at the workspace root, mode `0750`, file mode `0600`. The schema is the existing `state.Space`, with `schema_version: 1` added; existing fields keep their names and `omitempty` rules, so a migrated file loads without a rewrite. The workspace is not a repository, so this is still user-local data under [ADR 0022](0022-no-tool-dependency.md): it is not tracked, pushed, or shared with collaborators.
 
-`.wtg` is excluded from `go.work` generation (it has no `go.mod`), from `always.files` and `always.secrets`, from copy-on-write seeding ([ADR 0043](0043-copy-on-write-seeding.md)), and from repo discovery ([ADR 0005](0005-repository-discovery.md)). `wtg delete` removes the state file, then the directory if it is empty.
+`.wtg` is excluded from `go.work` generation (it has no `go.mod`), from `always.files` and `always.secrets`, from any future copy-on-write seeding ([ADR 0043](0043-copy-on-write-seeding.md), rejected), and from repo discovery ([ADR 0005](0005-repository-discovery.md)). `wtg delete` removes the state file, then the directory if it is empty.
 
-### D2. An XDG cache index preserves discovery and ADR 0004's warning (proposed)
+### D2. An XDG cache index preserves discovery and ADR 0004's warning (decided)
 
 A small index at `$XDG_STATE_HOME/wtg/index.yaml` (default `~/.local/state/wtg/index.yaml`) maps a workspace name to its path and creation time:
 
@@ -52,13 +52,13 @@ workspaces:
 
 The index is a cache, never the source of truth. `wtg state reindex` rebuilds it by scanning `spaces.root_dir` for `.wtg/state.yaml`; commands that resolve a workspace through the current directory or `--path` update it. If the detail file is missing, `wtg status` reports the workspace from the index as "directory missing" or "state missing", and `wtg state forget` removes the entry. This keeps ADR 0004's reason for having a record outside the workspace without making XDG authoritative. Deleting the index is safe: in-root workspaces are found by scanning, and out-of-root workspaces are found when the user is inside them or names them, then re-indexed.
 
-### D3. Resolution order is local, index, legacy (proposed)
+### D3. Resolution order is local, index, legacy (decided)
 
 `state.Load(name)` resolves in this order: `<indexed path>/.wtg/state.yaml`, then the index entry (to locate the directory and report a missing file), then the legacy XDG file. Local wins; a difference is reported, not silently merged.
 
 `state.List()` scans `spaces.root_dir` at depth 1 for `.wtg/state.yaml`, adds index entries, deduplicates by canonical path, and reports duplicate names. A workspace whose directory exists but whose `.wtg/state.yaml` is missing is reported, not reconstructed silently: reconstruction from `go.work` and `git worktree list` cannot recover symlink and read-only flags. A `--path` workspace outside `spaces.root_dir` is found through the index or the current directory; if both are lost, `wtg status` from inside it still works and re-indexes it.
 
-### D4. Migration is explicit, idempotent, and reversible for one release (proposed)
+### D4. Migration is explicit, idempotent, and reversible for one release (decided)
 
 `wtg state migrate [--dry-run]` reads every legacy XDG file:
 
@@ -68,15 +68,15 @@ The index is a cache, never the source of truth. `wtg state reindex` rebuilds it
 
 Normal commands read the legacy file as a fallback during the compatibility window. A mutating command that touches a legacy-only workspace (`new`, `add`, `remove`, `delete`) warns and suggests `wtg state migrate` rather than writing a local file implicitly. After one release the fallback is removed; the XDG state files can then be deleted and the index remains. Every state write goes through `trace.FS`, so `--dry-run` and `--summary` show it.
 
-### D5. Paths stay absolute in v1; deriving worktree paths is a follow-up (proposed)
+### D5. Paths stay absolute in v1; deriving worktree paths is a follow-up (decided)
 
 `Space.Path` and `RepoEntry.RepoPath` remain absolute. A moved workspace is detected when the file's directory differs from `Path`; `wtg state repair` (a follow-up) rewrites it. `RepoEntry.WorktreePath` is kept as stored for now, even though it is derivable from `Space.Path` and the layout in [ADR 0006](0006-worktree-layout.md); deriving it would make moves cheap but needs proof for symlinks, read-only members, and `--path`, so it is a separate change. This keeps the migration small and `--path`, nested short names, and `always.repos` unchanged.
 
-### D6. Workspace names remain globally unique (proposed)
+### D6. Workspace names remain globally unique (decided)
 
 A workspace is addressed by name, so two workspaces with the same name under different roots are an error. `wtg new` pre-flight checks the scan and the index, and `wtg state reindex` reports collisions. This preserves the current CLI contract. Per-root namespaces, if ever wanted, are a separate ADR.
 
-### D7. XDG keeps user config; git config keeps per-clone facts (proposed)
+### D7. XDG keeps user config; git config keeps per-clone facts (decided)
 
 `~/.config/wtg/config.toml` and `$WTG_CONFIG` are unchanged: user-wide settings need one home, and XDG config is the right category. `~/.local/share/wtg` no longer holds the source of truth; it holds only legacy state during migration. The index lives in XDG state, which is the right category for a regenerable cache. Per-clone facts stay in git config ([ADR 0040](0040-default-branch-detection.md), `wtg.landStrategy` from [ADR 0019](0019-workspace-land.md)), as worktrunk does.
 

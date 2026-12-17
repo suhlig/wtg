@@ -1,6 +1,6 @@
 # ADR 0031: Machine-readable output with `--format=json`
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-13
 - Author: Steffen Uhlig
 
@@ -53,31 +53,31 @@ wtg pick --format=json
 
 ## Decisions
 
-### D1. A `--format` flag on read-only and preview commands first (proposed)
+### D1. A `--format` flag on read-only and preview commands first (decided)
 
 `--format=table|json` starts on `status`, `repo status`, `path` (where JSON is a one-field object or unnecessary), `land --dry-run`, and `pick`. Mutating commands gain it later, when their result sets are settled. `--format` is a flag on the command, not a global setting, so each command can define its own schema.
 
-### D2. One schema per command, with a version (proposed)
+### D2. One schema per command, with a version (decided)
 
 Each command documents its own top-level object and carries `schema_version` as an integer. Fields are stable; additions are allowed within a version, removals or meaning changes require a new version. The schema is published under `site/content/reference/` and covered by golden tests. This mirrors the way [`docs/public/schema/`](https://github.com/max-sixty/worktrunk/tree/main/docs/public/schema) publishes worktrunk's JSON schemas.
 
-### D3. The table and the JSON encoder share one data structure (proposed)
+### D3. The table and the JSON encoder share one data structure (decided)
 
 Commands already build rows from `state.Space`, `state.RepoEntry`, and per-repo results. The JSON encoder must consume the same structs, with explicit conversion functions only where the table flattens or hides fields. This prevents the “JSON says clean, table says dirty” class of bug and makes `--format=json` a view, not a second implementation.
 
-### D4. Deterministic output (proposed)
+### D4. Deterministic output (decided)
 
 Workspaces are ordered by name; repos keep the order recorded in the space; per-repo results keep repo order. Timestamps are RFC 3339 and only included when they are part of the data (`created_at`), never as a “generated at” field by default. Absolute paths are printed as stored. No ANSI escapes, no spinners, no progress on stdout.
 
-### D5. Machine output goes to stdout; everything else goes to stderr (proposed)
+### D5. Machine output goes to stdout; everything else goes to stderr (decided)
 
 Progress, warnings, and the `--summary`/`--dry-run` plan stay on stderr. A consumer can parse stdout without filtering. Commands that already write only a path to stdout (`wtg path`) keep that behavior; a JSON mode is additive.
 
-### D6. Null and omitted fields have a rule (proposed)
+### D6. Null and omitted fields have a rule (decided)
 
 Optional fields (`base`, `ref`, `marker`, `pr_number`, `ci_status`) are omitted when absent, not `null`, so consumers can use presence checks. Collections are always arrays, never `null`. This is the smaller of the two schema choices and is easier to document.
 
-### D7. Exit codes are unchanged (proposed)
+### D7. Exit codes are unchanged (decided)
 
 `--format=json` changes representation, not semantics: a run that leaves a repo needing attention still exits non-zero, and the JSON includes an `attention` array naming the reasons. A consumer that only reads stdout must also read the exit code.
 
@@ -93,7 +93,7 @@ Optional fields (`base`, `ref`, `marker`, `pr_number`, `ci_status`) are omitted 
 
 - **A single global `--json` flag.** Simple to type, but forces one schema across commands with very different results and makes future compatibility harder.
 - **Document the state YAML files as the API.** They are an internal index, not a contract, and ADR 0022 D3 says losing them costs convenience only. Making them public would freeze the wrong thing.
-- **Let agents parse the tables.** Brittle, color-dependent, and hostile to column-width changes ([ADR 0037](0037-terminal-width-and-minimal.md)).
+- **Let agents parse the tables.** Brittle, color-dependent, and hostile to column-width changes ([ADR 0037](0037-terminal-width-and-minimal.md), postponed).
 
 ## Consequences
 

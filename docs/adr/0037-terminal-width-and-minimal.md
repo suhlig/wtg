@@ -1,6 +1,6 @@
 # ADR 0037: Terminal-width-aware output and `--minimal`
 
-- Status: Proposed
+- Status: Postponed (good idea, maybe later)
 - Date: 2026-12-13
 - Author: Steffen Uhlig
 

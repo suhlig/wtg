@@ -1,6 +1,6 @@
 # ADR 0030: Interactive workspace picker
 
-- Status: Proposed
+- Status: Rejected (we use tmux instead)
 - Date: 2026-12-13
 - Author: Steffen Uhlig
 

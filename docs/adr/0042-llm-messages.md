@@ -1,6 +1,6 @@
 # ADR 0042: LLM-generated commit messages and workspace summaries
 
-- Status: Proposed
+- Status: Rejected (not needed; can be done in the agent)
 - Date: 2026-12-13
 - Author: Steffen Uhlig
 

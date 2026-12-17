@@ -1,6 +1,6 @@
 # ADR 0043: Copy-on-write seeding of ignored files
 
-- Status: Proposed
+- Status: Rejected (not needed)
 - Date: 2026-12-13
 - Author: Steffen Uhlig
 

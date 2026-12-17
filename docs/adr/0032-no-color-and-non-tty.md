@@ -1,6 +1,6 @@
 # ADR 0032: Honour `NO_COLOR`, `TERM=dumb`, and non-TTY output
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-13
 - Author: Steffen Uhlig
 
@@ -23,23 +23,23 @@ wtg status --color=always        # color even when piped (demos, transcripts)
 
 ## Decisions
 
-### D1. One decision point in `internal/ui` (proposed)
+### D1. One decision point in `internal/ui` (decided)
 
 `ui` computes a package-level `Color` policy once at startup, from: an explicit `--color=auto|always|never` flag, then `CLICOLOR_FORCE`, then `NO_COLOR` (present and non-empty), then `TERM=dumb`, then whether the writer is a terminal. `auto` is the default. All styles and symbols consult this policy; no command decides for itself.
 
-### D2. Decoration follows the same policy (proposed)
+### D2. Decoration follows the same policy (decided)
 
 Progress bars, spinners, the `~` busy marker, section rules, and any future hyperlinks are disabled by the same policy. A non-TTY run prints stable lines, one result per line, with no carriage returns. This is what makes `wtg status | grep` and transcript capture work.
 
-### D3. `--color` is a global flag (proposed)
+### D3. `--color` is a global flag (decided)
 
 `--color=auto|always|never` is accepted before or after the subcommand, like `--summary` and `--dry-run`. `always` overrides `NO_COLOR` and non-TTY detection by design: an explicit request for color wins. `never` is useful for bug reports. An environment variable (`WTG_COLOR`) may mirror the flag for scripts; the ADR leaves that open.
 
-### D4. Tests and docs set the environment explicitly (proposed)
+### D4. Tests and docs set the environment explicitly (decided)
 
 Unit and acceptance tests run with `NO_COLOR=1` unless they assert on styling. The transcript recorder ([ADR 0027](0027-scenario-docs-site.md)) runs with `--color=always` so the documentation keeps its styled output; the site's converter remains the only place that interprets the escapes. This separates “what the tool prints interactively” from “what the pipeline records”.
 
-### D5. No behavior change beyond presentation (proposed)
+### D5. No behavior change beyond presentation (decided)
 
 This ADR does not change exit codes, output wording, or ordering. It only removes escapes and interactive control characters when they are not wanted. The default interactive run looks the same.
 

@@ -2,7 +2,7 @@
 
 > Converted from a previous version of [`docs/DESIGN.md`](../DESIGN.md). The text is essentially unchanged aside from the framing, metadata, cross-references, and line wrapping.
 
-- Status: Accepted (location amended by [ADR 0045](0045-state-lives-with-the-workspace.md), proposed)
+- Status: Accepted (location amended by [ADR 0045](0045-state-lives-with-the-workspace.md))
 - Date: 2026-03-27
 - Author: Geoff Amey
 
@@ -46,4 +46,4 @@ If a worktree directory is deleted externally, the data inside it is gone. There
 
 ## Amendment
 
-[ADR 0045](0045-state-lives-with-the-workspace.md) (proposed) changes where the authoritative file lives: `<workspace>/.wtg/state.yaml`, with a small, regenerable XDG index as a cache. The schema above and the validation/auto-heal rules remain authoritative. The reason given at the top for storing state outside the workspace is preserved by the index, which still lets wtg report a workspace that was deleted outside the tool; without the index, `git worktree list` and the branches remain ordinary and recoverable. If ADR 0045 is accepted, the location paragraph at the top is superseded and the rest of this record stands.
+[ADR 0045](0045-state-lives-with-the-workspace.md) changes where the authoritative file lives: `<workspace>/.wtg/state.yaml`, with a small, regenerable XDG index as a cache. The schema above and the validation/auto-heal rules remain authoritative. The reason given at the top for storing state outside the workspace is preserved by the index, which still lets wtg report a workspace that was deleted outside the tool; without the index, `git worktree list` and the branches remain ordinary and recoverable. ADR 0045 is accepted, so the location paragraph at the top is superseded and the rest of this record stands.

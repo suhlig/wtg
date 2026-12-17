@@ -1,6 +1,6 @@
 # ADR 0036: Global `-C` and `--config-set` overrides
 
-- Status: Proposed
+- Status: Rejected for now (revisit if the need arises)
 - Date: 2026-12-13
 - Author: Steffen Uhlig
 
