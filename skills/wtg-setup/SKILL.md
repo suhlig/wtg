@@ -19,6 +19,7 @@ and reconciling the config as the main job, not a fresh install.
 - Reconcile the config against the new version's scaffold rather than editing the old
   file blind. Step 5's existing-config branch covers the merge: regenerate the current
   scaffold, keep the user's settings, and surface anything new.
+- If `wtg status` reports workspaces stored in the legacy XDG state location, run `wtg state migrate` to move each workspace's state alongside it; legacy-only workspaces are refused by `add`/`remove` until migrated.
 - Every other step must be safe to re-run too: for shell integration, check the rc file
   for the lines before adding them so you don't duplicate.
 

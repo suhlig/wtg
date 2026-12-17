@@ -34,4 +34,8 @@ wtg <subcommand> --help     # flags and details for one command
 
 `wcd <space>` (a shell function from setup) jumps into a space.
 
-Repo upkeep runs against your main clones, not worktrees: `wtg repo status` and `wtg repo sync` inspect and update them, and `wtg repo archive <repo> [--remote]` retires a finished repo by moving its clone into `archive.root_dir` — adding `--remote` also archives it on GitHub via the `gh` CLI. `wtg repo unarchive <repo> [--remote]` reverses it, restoring the clone to its original location.
+Read-only commands (`status`, `repo status`, `repo default-branch`, `land`, `path`) accept `--format=json` for versioned, script-friendly output; prefer it over parsing the table in scripts. Workspace state lives in `<space>/.wtg/state.yaml`; leave it to wtg, use `wtg state show` to inspect it, and `wtg state migrate` when `wtg status` reports legacy workspaces.
+
+To clean up finished workspaces, use `wtg prune` rather than deleting spaces by hand: it removes workspaces whose branches are already integrated into their base branch (local checks; `--dry-run` previews the plan), keeps branches unless `--delete-branch` is given, and keeps any workspace with uncommitted changes, unpushed commits, changed `always.secrets` files, or a branch younger than `--min-age`, exiting non-zero so you notice. `--check-pr` asks `gh` about merged PRs when local checks are inconclusive, while `--offline` forbids that.
+
+Repo upkeep runs against your main clones, not worktrees: `wtg repo status` and `wtg repo sync` inspect and update them, `wtg repo default-branch [<repo>...]` shows each clone's base branch and stores an override with `--set <branch>` (or clears it with `--clear`), and `wtg repo archive <repo> [--remote]` retires a finished repo by moving its clone into `archive.root_dir` — adding `--remote` also archives it on GitHub via the `gh` CLI. `wtg repo unarchive <repo> [--remote]` reverses it, restoring the clone to its original location.
