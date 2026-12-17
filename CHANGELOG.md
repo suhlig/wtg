@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Output now honours `NO_COLOR`, `TERM=dumb`, and non-TTY redirection: color, progress bars, and section rules are disabled when output is not a terminal, and `--color=auto|always|never` overrides the detection (ADR 0032)
 - The command reference on the documentation site no longer hides placeholders such as `<repo>` and `<workspace>` in flag descriptions and usage text; the browser had treated them as unknown HTML tags (ADR 0028)
 
 ## [1.11.0] - 2026-11-19

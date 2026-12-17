@@ -316,6 +316,7 @@ func runSpaceExecParallel(sp *state.Space, args []string, timeout time.Duration,
 	repos := sp.Repos
 	results := make([]execResult, len(repos))
 	isDry := trace.IsDryRun(f)
+	showProgress := ui.Color
 
 	// syms holds the current display symbol for each repo slot (progress bar).
 	syms := make([]string, len(repos))
@@ -326,6 +327,9 @@ func runSpaceExecParallel(sp *state.Space, args []string, timeout time.Duration,
 	termWidth := execTermWidthFn()
 
 	printProgress := func() {
+		if !showProgress {
+			return
+		}
 		// Output is buffered until every command is done, so name a repo that
 		// is taking long here, or the bar would sit still without saying why.
 		suffix := ""
@@ -358,11 +362,16 @@ func runSpaceExecParallel(sp *state.Space, args []string, timeout time.Duration,
 	}
 	// Redraw on a timer so the slow note appears and its duration ticks while
 	// every command is still running.
-	stopSlow := watchSlow(execProcs, slowInterval, func() {
-		mu.Lock()
-		printProgress()
-		mu.Unlock()
-	})
+	var stopSlow func()
+	if showProgress {
+		stopSlow = watchSlow(execProcs, slowInterval, func() {
+			mu.Lock()
+			printProgress()
+			mu.Unlock()
+		})
+	} else {
+		stopSlow = noticeSlow(execProcs, nil)
+	}
 
 	var wg sync.WaitGroup
 	for i, r := range repos {
@@ -414,7 +423,9 @@ func runSpaceExecParallel(sp *state.Space, args []string, timeout time.Duration,
 	stopSlow() // before the final newline, or a redraw would land after it
 
 	// End progress line.
-	_, _ = fmt.Fprintln(out)
+	if showProgress {
+		_, _ = fmt.Fprintln(out)
+	}
 
 	// Print each repo's output serially in repo order.
 	var failed []string

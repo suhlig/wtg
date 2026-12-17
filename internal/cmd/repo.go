@@ -290,6 +290,7 @@ func RunSync(cfg *config.Config, runner git.Runner, args []string, progress bool
 
 	// termWidth is the terminal column count, or 0 when unknown (not a tty).
 	termWidth := termWidthFn()
+	showProgress := progress && ui.Color
 
 	// printProgress rewrites the progress bar from column 0, even when the bar
 	// wraps across multiple terminal lines.  When the bar occupies more than one
@@ -329,7 +330,7 @@ func RunSync(cfg *config.Config, runner git.Runner, args []string, progress bool
 	}
 
 	var mu sync.Mutex
-	if progress && len(paths) > 0 {
+	if showProgress && len(paths) > 0 {
 		mu.Lock()
 		printProgress()
 		mu.Unlock()
@@ -339,7 +340,7 @@ func RunSync(cfg *config.Config, runner git.Runner, args []string, progress bool
 	// even while every repo is stuck and no result arrives. Without a bar, print
 	// a line instead.
 	var stopSlow func()
-	if progress {
+	if showProgress {
 		stopSlow = watchSlow(runner, slowInterval, func() {
 			mu.Lock()
 			printProgress()
@@ -352,7 +353,7 @@ func RunSync(cfg *config.Config, runner git.Runner, args []string, progress bool
 	var g errgroup.Group
 	for i, p := range paths {
 		g.Go(func() error {
-			if progress {
+			if showProgress {
 				inFlight.Add(1)
 				mu.Lock()
 				syms[i] = ui.SymBusy
@@ -361,11 +362,11 @@ func RunSync(cfg *config.Config, runner git.Runner, args []string, progress bool
 			}
 			name := repoName(roots, p)
 			sym, msg := syncOne(p, runner)
-			if progress {
+			if showProgress {
 				inFlight.Add(-1)
 			}
 			if sym == "" && msg == "" {
-				if progress {
+				if showProgress {
 					mu.Lock()
 					syms[i] = ui.SymSkipped // omitted — distinct from pending · or in-flight ~
 					printProgress()
@@ -374,7 +375,7 @@ func RunSync(cfg *config.Config, runner git.Runner, args []string, progress bool
 				return nil // repo has no remotes; leave results[i] as zero value
 			}
 			results[i] = opResult{name, sym, msg}
-			if progress {
+			if showProgress {
 				mu.Lock()
 				syms[i] = results[i].renderSym()
 				printProgress()
@@ -386,7 +387,7 @@ func RunSync(cfg *config.Config, runner git.Runner, args []string, progress bool
 	_ = g.Wait() // goroutines always return nil; outcomes are written to results[i]
 	stopSlow()   // before the final newline, or a redraw would land after it
 
-	if progress {
+	if showProgress {
 		_, _ = fmt.Fprintln(out)
 	}
 

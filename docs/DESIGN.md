@@ -58,7 +58,6 @@ Each decision below has its own record in [`adr/`](adr/), carrying the original 
 
 Work a decision deliberately left out, collected in one place instead of buried in the records. Each item links to the ADR that explains it; **the ADR is authoritative** — when an item is picked up, reshaped, or dropped, change the record first, then this list. This mirrors the `## Follow-ups` sections: ADR 0013's two follow-ups (v2 and v3), ADR 0019's three, ADR 0024's follow-ups, and ADR 0025's follow-ups (`.` completion and path arguments) are done. ADR 0026 has none. ADR 0027 is implemented; its follow-ups are listed below, together with those of ADR 0028.
 
-- **`NO_COLOR` and `TERM=dumb`**: wtg colours piped output today ([ADR 0027](adr/0027-scenario-docs-site.md) D6, Follow-ups). [ADR 0032](adr/0032-no-color-and-non-tty.md) is accepted; implementing it is the remaining work. User-facing; needs a `CHANGELOG.md` entry.
 - **Committed golden transcripts**, if reviewing output changes through the site artefact proves too weak ([ADR 0027](adr/0027-scenario-docs-site.md) D5).
 - **Migrating the unit tests to Ginkgo**, as a separate decision ([ADR 0027](adr/0027-scenario-docs-site.md) D8).
 - **Per-release versions of the site** ([ADR 0027](adr/0027-scenario-docs-site.md) D13).

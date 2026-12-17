@@ -80,6 +80,7 @@ const (
 // RunSpaceRebase fetches origin and rebases each repo's workspace branch onto
 // its base branch in parallel. See docs/adr/0018-workspace-rebase.md.
 func RunSpaceRebase(runner git.Runner, spaceName, onto string, progress bool, out io.Writer) error {
+	showProgress := progress && ui.Color
 	sp, err := state.Load(spaceName)
 	if err != nil {
 		return fmt.Errorf("load space %q: %w", spaceName, err)
@@ -132,7 +133,7 @@ func RunSpaceRebase(runner git.Runner, spaceName, onto string, progress bool, ou
 
 	var mu sync.Mutex
 	update := func(i int, sym string) {
-		if !progress {
+		if !showProgress {
 			return
 		}
 		mu.Lock()
@@ -142,7 +143,7 @@ func RunSpaceRebase(runner git.Runner, spaceName, onto string, progress bool, ou
 	}
 	// setPhase moves repo i between the fetching/rebasing counters.
 	setPhase := func(i int, from, to rebasePhase) {
-		if !progress {
+		if !showProgress {
 			return
 		}
 		adjust := func(p rebasePhase, d int32) {
@@ -163,7 +164,7 @@ func RunSpaceRebase(runner git.Runner, spaceName, onto string, progress bool, ou
 		mu.Unlock()
 	}
 
-	if progress && len(sp.Repos) > 0 {
+	if showProgress && len(sp.Repos) > 0 {
 		mu.Lock()
 		printProgress()
 		mu.Unlock()
@@ -171,7 +172,7 @@ func RunSpaceRebase(runner git.Runner, spaceName, onto string, progress bool, ou
 
 	// Redraw on a timer so the slow note appears while every repo is stuck.
 	var stopSlow func()
-	if progress {
+	if showProgress {
 		stopSlow = watchSlow(runner, slowInterval, func() {
 			mu.Lock()
 			printProgress()
@@ -207,7 +208,7 @@ func RunSpaceRebase(runner git.Runner, spaceName, onto string, progress bool, ou
 	wg.Wait()
 	stopSlow() // before the final newline, or a redraw would land after it
 
-	if progress {
+	if showProgress {
 		_, _ = fmt.Fprintln(out)
 	}
 

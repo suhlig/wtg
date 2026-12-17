@@ -168,6 +168,9 @@ func (s *Sandbox) Env() []string {
 		"WTG_ACCEPTANCE_REMOTES=" + s.BareOriginDir,
 		"PATH=" + pathEnv,
 		"FAKE_GH_STATE_DIR=" + s.HomeDir,
+		// ADR 0032 D4: tests run plain unless they assert on styling. The
+		// transcript recorder overrides this with --color=always.
+		"NO_COLOR=1",
 	}
 }
 
@@ -245,6 +248,28 @@ func (s *Sandbox) RunWtg(args ...string) StepResult {
 }
 
 func (s *Sandbox) execute(record bool, name string, args ...string) StepResult {
+	return s.executeEnv(record, s.Env(), name, args...)
+}
+
+// RunWtgEnv runs wtg with a specific environment and does not record a
+// transcript step. Tests use it to exercise NO_COLOR, TERM=dumb, and an
+// explicit --color without the recorder adding --color=always.
+func (s *Sandbox) RunWtgEnv(env []string, args ...string) StepResult {
+	return s.executeEnv(false, env, s.WtgBinPath, args...)
+}
+
+// hasColorFlag reports whether args already set --color, so the transcript
+// recorder does not duplicate it.
+func hasColorFlag(args []string) bool {
+	for _, a := range args {
+		if a == "--color" || strings.HasPrefix(a, "--color=") {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Sandbox) executeEnv(record bool, env []string, name string, args ...string) StepResult {
 	// exec.Command resolves a bare name against this process's PATH, not
 	// cmd.Env, so a real gh (or ssh) would win over the sandbox's. Resolve
 	// bare names in the sandbox bin directory first (ADR 0027 E7).
@@ -254,9 +279,15 @@ func (s *Sandbox) execute(record bool, name string, args ...string) StepResult {
 			exe = filepath.Join(s.BinDir, name)
 		}
 	}
-	cmd := exec.Command(exe, args...)
+	execArgs := args
+	if record && name == s.WtgBinPath && !hasColorFlag(args) {
+		// ADR 0032 D4: keep the documentation's ANSI output while the
+		// displayed command stays the one the user wrote.
+		execArgs = append([]string{"--color=always"}, args...)
+	}
+	cmd := exec.Command(exe, execArgs...)
 	cmd.Dir = s.Cwd
-	cmd.Env = s.Env()
+	cmd.Env = env
 
 	var buf bytes.Buffer
 	cmd.Stdout = &buf

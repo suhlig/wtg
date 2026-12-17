@@ -16,6 +16,7 @@ import (
 	"github.com/suhlig/wtg/internal/git"
 	"github.com/suhlig/wtg/internal/remote"
 	"github.com/suhlig/wtg/internal/trace"
+	"github.com/suhlig/wtg/internal/ui"
 )
 
 // dryRunCommands is the set of subcommand names that have been converted to
@@ -89,6 +90,19 @@ func main() {
 				Sources: cli.EnvVars("WTG_CONFIG"),
 				Usage:   "path to config file (default: $XDG_CONFIG_HOME/wtg/config.toml)",
 			},
+			&cli.StringFlag{
+				Name:  "color",
+				Value: "auto",
+				Usage: "color output: auto, always, or never (also honours NO_COLOR, TERM=dumb, CLICOLOR_FORCE)",
+				Validator: func(v string) error {
+					switch v {
+					case "auto", "always", "never":
+						return nil
+					default:
+						return fmt.Errorf("invalid --color value %q: use auto, always, or never", v)
+					}
+				},
+			},
 			&cli.BoolFlag{
 				Name:  "summary",
 				Usage: "print a list of git and filesystem commands that ran, to stderr after the run",
@@ -99,6 +113,12 @@ func main() {
 			},
 		},
 		Before: func(ctx context.Context, c *cli.Command) (context.Context, error) {
+			// ADR 0032: decide color and decoration once, before any command
+			// output. Configure validates the value again in case urfave/cli's
+			// validator was skipped for a source such as the default.
+			if err := ui.Configure(c.String("color")); err != nil {
+				return ctx, err
+			}
 			// A config that fails to load is reported by the command that
 			// needs it; here it only means the default network timeout stays.
 			if cfg, err := config.Load(c.String("config")); err == nil {

@@ -54,6 +54,11 @@ func buildApp() *cli.Command {
 				Sources: cli.EnvVars("WTG_CONFIG"),
 				Usage:   "path to config file (default: $XDG_CONFIG_HOME/wtg/config.toml)",
 			},
+			&cli.StringFlag{
+				Name:  "color",
+				Value: "auto",
+				Usage: "color output: auto, always, or never (also honours NO_COLOR, TERM=dumb, CLICOLOR_FORCE)",
+			},
 			&cli.BoolFlag{
 				Name:  "summary",
 				Usage: "print a list of git and filesystem commands that ran, to stderr after the run",

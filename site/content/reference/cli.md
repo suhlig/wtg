@@ -14,6 +14,7 @@ The following flags apply to `wtg` and can be passed with any command:
 
 | Flag | Alias | Default | Description |
 |------|-------|---------|-------------|
+| `--color` |  | `auto` | color output: auto, always, or never (also honours NO_COLOR, TERM=dumb, CLICOLOR_FORCE) |
 | `--config` |  |  | path to config file (default: $XDG_CONFIG_HOME/wtg/config.toml) (env: `"WTG_CONFIG"`) |
 | `--dry-run` |  |  | print the plan without executing anything (opt-in per command; see wtg &lt;cmd&gt; --help) |
 | `--summary` |  |  | print a list of git and filesystem commands that ran, to stderr after the run |
