@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `--summary` and `--dry-run` now print per-repo command groups in a stable sorted order, so parallel commands such as `wtg land` produce the same plan and summary on every run
+
 ## [1.12.0] - 2026-12-17
 
 ### Added

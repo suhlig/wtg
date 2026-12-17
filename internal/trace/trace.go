@@ -91,8 +91,9 @@ func (r *Recorder) Entries() []Entry {
 func (r *Recorder) Print(w io.Writer, heading string) {
 	entries := r.Entries()
 
-	// Collect repos in first-seen order and group entries. The "(wtg)" group
-	// (workspace-level effects) is printed last (ADR 0020 D5).
+	// Group entries by repo, with the repo groups sorted by path so parallel
+	// commands produce the same plan and summary on every run. The "(wtg)"
+	// group (workspace-level effects) is printed last (ADR 0020 D5).
 	const wtgGroup = "(wtg)"
 	var repos []string
 	byRepo := make(map[string][]Entry)
@@ -106,6 +107,7 @@ func (r *Recorder) Print(w io.Writer, heading string) {
 		}
 		byRepo[key] = append(byRepo[key], e)
 	}
+	slices.Sort(repos)
 	if _, ok := byRepo[wtgGroup]; ok {
 		repos = append(repos, wtgGroup)
 	}

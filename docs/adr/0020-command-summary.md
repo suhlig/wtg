@@ -101,7 +101,7 @@ type FS interface {
 - **Stderr.** The command's normal output on stdout stays parseable; scripts that read it are unaffected.
 - **After the run.** Printing as each command runs would interleave with result tables and spinners, and with the per-repo goroutines of `push`, `rebase`, and `exec --parallel`.
 - **Also when the command fails.** A failed run is when the summary matters most. The failing command is marked with its exit code: `git -C … push …   # exit 1`. (The hook for printing after an error needs checking against urfave/cli v3's `After` behaviour during implementation.)
-- **Grouped by repo,** in the order repos first appeared, with sequence order preserved inside each group. `(wtg)` lines for the workspace go in a final group.
+- **Grouped by repo,** with repo groups sorted by their path so parallel commands print the same summary on every run, and sequence order preserved inside each group. `(wtg)` lines for the workspace go in a final group.
 - **Copy-pasteable.** Arguments are shell-quoted when needed, and paths are printed in full so a line can be run as shown. Reads that were hidden (D3) are not a gap in this sense, since they do not change anything.
 
 ### D6. What is never recorded (decided)
@@ -129,7 +129,7 @@ Allowed locations (path exclusions): `internal/trace/` (the implementation), `in
 |---|-----------|----------|
 | E1 | Command makes no mutating calls (for example `wtg status`) | `Commands run: (none)` |
 | E2 | A git call fails | The line is kept and marked with the exit code; later calls in the same group may be missing, which is the point |
-| E3 | Parallel commands (`push`, `rebase`, `exec --parallel`) | Recorded concurrently (mutex), printed grouped by repo (D5) |
+| E3 | Parallel commands (`push`, `rebase`, `exec --parallel`) | Recorded concurrently (mutex), printed grouped by repo in sorted path order so the output is deterministic (D5) |
 | E4 | A saga fails and rolls back | Rollback commands are listed too, after the failure, since they ran |
 | E5 | `--summary` with `--dry-run` | The same renderer prints the plan under a different heading (ADR 0021) |
 | E6 | Tests with the mock `git.Runner` | The mock does not shell out, so it records nothing; recording is tested against the real `SystemRunner` |

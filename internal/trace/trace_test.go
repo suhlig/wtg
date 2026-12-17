@@ -156,6 +156,27 @@ func TestRecorder_setDryRun(t *testing.T) {
 	}
 }
 
+func TestRecorder_groupsSortedByRepo(t *testing.T) {
+	rec := trace.NewRecorder(true)
+	rec.Record("/repo/web", "git -C /repo/web push origin my-feat", -1, true)
+	rec.Record("/repo/api", "git -C /repo/api push origin my-feat", -1, true)
+	rec.Record("/repo/api", "git -C /repo/api config --local wtg.defaultBranch main", -1, true)
+
+	var sb strings.Builder
+	rec.Print(&sb, "Would run")
+	out := sb.String()
+
+	apiPush := strings.Index(out, "git -C /repo/api push")
+	apiConfig := strings.Index(out, "git -C /repo/api config")
+	webPush := strings.Index(out, "git -C /repo/web push")
+	if apiPush < 0 || apiConfig < 0 || webPush < 0 {
+		t.Fatalf("missing recorded lines: %q", out)
+	}
+	if !(apiPush < apiConfig && apiConfig < webPush) {
+		t.Errorf("groups should be sorted by repo with sequence order kept inside each group: %q", out)
+	}
+}
+
 func TestRecorder_wtgGroupIsPrintedLast(t *testing.T) {
 	rec := trace.NewRecorder(true)
 	rec.Record("", "(wtg) mkdir /state", -1, true)
