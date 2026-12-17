@@ -447,6 +447,10 @@ func TestDefaultBranch_FallsBackWhenRepairFails(t *testing.T) {
 func TestDefaultBranch_ReportsRepairFailure(t *testing.T) {
 	t.Parallel()
 	local, _ := testhelper.InitWithRemote(t)
+	// Two local branches and no conventional default name, so local inference
+	// cannot succeed and the remote failure is what gets reported.
+	local.GitCmd("branch", "-m", "main", "work")
+	local.GitCmd("branch", "other")
 	local.GitCmd("symbolic-ref", "--delete", "refs/remotes/origin/HEAD")
 	local.GitCmd("remote", "set-url", "origin", filepath.Join(t.TempDir(), "missing.git"))
 

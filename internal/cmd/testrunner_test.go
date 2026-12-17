@@ -42,6 +42,13 @@ type testRunner struct {
 	commitsAheadFn        func(repoPath, base, branch string) (int, error)
 	commitsOnNoRemoteFn   func(repoPath, ref string) (int, error)
 	configGetFn           func(repoPath, key string) (string, bool, error)
+	configSetFn           func(repoPath, key, value string) error
+	configUnsetFn         func(repoPath, key string) error
+	localBranchesFn       func(repoPath string) ([]string, error)
+	symbolicRefFn         func(repoPath, ref string) (string, error)
+	isBareFn              func(repoPath string) (bool, error)
+	remoteSetHeadFn       func(repoPath, remote string) error
+	lsRemoteHeadFn        func(repoPath string) (string, error)
 }
 
 func (r *testRunner) WorktreeAdd(repoPath, worktreePath, branch, base string, createBranch bool) error {
@@ -266,4 +273,53 @@ func (r *testRunner) ConfigGet(repoPath, key string) (string, bool, error) {
 		return "", false, nil // default: key not set
 	}
 	return r.configGetFn(repoPath, key)
+}
+
+func (r *testRunner) ConfigSet(repoPath, key, value string) error {
+	if r.configSetFn == nil {
+		return nil
+	}
+	return r.configSetFn(repoPath, key, value)
+}
+
+func (r *testRunner) ConfigUnset(repoPath, key string) error {
+	if r.configUnsetFn == nil {
+		return nil
+	}
+	return r.configUnsetFn(repoPath, key)
+}
+
+func (r *testRunner) LocalBranches(repoPath string) ([]string, error) {
+	if r.localBranchesFn == nil {
+		return nil, nil
+	}
+	return r.localBranchesFn(repoPath)
+}
+
+func (r *testRunner) SymbolicRef(repoPath, ref string) (string, error) {
+	if r.symbolicRefFn == nil {
+		return "", fmt.Errorf("unexpected SymbolicRef(%q, %q)", repoPath, ref)
+	}
+	return r.symbolicRefFn(repoPath, ref)
+}
+
+func (r *testRunner) IsBare(repoPath string) (bool, error) {
+	if r.isBareFn == nil {
+		return false, nil
+	}
+	return r.isBareFn(repoPath)
+}
+
+func (r *testRunner) RemoteSetHead(repoPath, remote string) error {
+	if r.remoteSetHeadFn == nil {
+		return nil
+	}
+	return r.remoteSetHeadFn(repoPath, remote)
+}
+
+func (r *testRunner) LSRemoteHead(repoPath string) (string, error) {
+	if r.lsRemoteHeadFn == nil {
+		return "", fmt.Errorf("unexpected LSRemoteHead(%q)", repoPath)
+	}
+	return r.lsRemoteHeadFn(repoPath)
 }

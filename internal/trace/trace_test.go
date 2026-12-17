@@ -12,6 +12,7 @@ func TestClassify_readOnly(t *testing.T) {
 		{"rev-parse", "--short", "HEAD"},
 		{"rev-list", "--count", "--branches", "--not", "--remotes"},
 		{"merge-base", "--is-ancestor", "a", "b"},
+		{"for-each-ref", "--format=%(refname:short)", "refs/heads"},
 		{"symbolic-ref", "refs/remotes/origin/HEAD"},
 		{"status", "--porcelain=v2", "--branch"},
 		{"worktree", "list", "--porcelain"},

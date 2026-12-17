@@ -72,6 +72,12 @@ type Runner interface {
 	RemoteBranchExists(repoPath, branch string) (bool, error)
 	BranchDelete(repoPath, branch string, force bool) error
 	BranchMerged(repoPath, branch string) (bool, error) // is branch merged into HEAD?
+	// LocalBranches lists local branch names (git for-each-ref refs/heads).
+	LocalBranches(repoPath string) ([]string, error)
+	// SymbolicRef returns the ref that ref points at (git symbolic-ref).
+	SymbolicRef(repoPath, ref string) (string, error)
+	// IsBare reports whether repoPath is a bare repository.
+	IsBare(repoPath string) (bool, error)
 
 	// Status
 	Status(repoPath string) (RepoStatus, error) // git status --porcelain=v2 --branch
@@ -86,6 +92,12 @@ type Runner interface {
 	// Sync
 	DefaultBranch(repoPath string) (string, error)
 	Fetch(repoPath string) error
+	// RemoteSetHead asks the remote for its default branch and updates
+	// refs/remotes/<remote>/HEAD (git remote set-head <remote> --auto).
+	RemoteSetHead(repoPath, remote string) error
+	// LSRemoteHead asks the remote for its HEAD target directly
+	// (git ls-remote --symref origin HEAD) and returns the branch name.
+	LSRemoteHead(repoPath string) (string, error)
 	FastForward(repoPath, branch string) error
 	Push(repoPath, branch string) error
 	// PushTo pushes branch to remoteBranch on origin as a fast-forward refspec
@@ -128,6 +140,11 @@ type Runner interface {
 	// ConfigGet reads a git config key from repoPath. found is false when
 	// the key is absent (exit 1); other errors are real errors.
 	ConfigGet(repoPath, key string) (value string, found bool, err error)
+	// ConfigSet writes a key in the repo clone's local git config.
+	ConfigSet(repoPath, key, value string) error
+	// ConfigUnset removes a key from the repo clone's local git config. It is
+	// a no-op when the key is not set locally.
+	ConfigUnset(repoPath, key string) error
 
 	// Info
 	RemoteURL(repoPath, remote string) (string, error)

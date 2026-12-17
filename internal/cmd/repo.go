@@ -138,6 +138,64 @@ A repo argument of "." means the repo containing the current directory.`,
 					return RunSync(cfg, runner, cmd.Args().Slice(), cmd.Bool("progress"), os.Stdout)
 				},
 			},
+			{
+				Name:      "default-branch",
+				Usage:     "show, set, or refresh repos' default branch",
+				ArgsUsage: "[<repo>...]",
+				Description: `Resolves each repo's default branch and prints its value and source
+(override, remote, or local). Without repo arguments it uses the repo
+containing the current directory.
+
+The value is cached in the repo clone's git config as wtg.defaultBranch,
+which is also a user override: wtg repo default-branch --set <branch>
+writes it, and --clear removes it and re-detects. An origin/HEAD that
+points elsewhere is reported, never overwritten automatically.`,
+				ShellComplete: completeRepos,
+				Flags: []cli.Flag{
+					&cli.StringFlag{
+						Name:  "set",
+						Usage: "override this clone's default branch (git config wtg.defaultBranch)",
+					},
+					&cli.BoolFlag{
+						Name:  "clear",
+						Usage: "remove the stored value and re-detect",
+					},
+					&cli.BoolFlag{
+						Name:  "refresh",
+						Usage: "re-detect instead of using the stored value",
+					},
+					&cli.BoolFlag{
+						Name:  "offline",
+						Usage: "do not query the remote; use the cached origin/HEAD and local branches only",
+					},
+				},
+				Action: func(ctx context.Context, cmd *cli.Command) error {
+					cfg, err := config.Load(cmd.String("config"))
+					if err != nil {
+						return err
+					}
+					opts := RepoDefaultBranchOptions{
+						Set:     cmd.String("set"),
+						Clear:   cmd.Bool("clear"),
+						Refresh: cmd.Bool("refresh"),
+						Offline: cmd.Bool("offline"),
+					}
+					if opts.Set != "" && opts.Clear {
+						return fmt.Errorf("--set and --clear cannot be combined")
+					}
+					if opts.Set != "" && opts.Refresh {
+						return fmt.Errorf("--set and --refresh cannot be combined")
+					}
+					if opts.Clear && opts.Refresh {
+						return fmt.Errorf("--clear and --refresh cannot be combined")
+					}
+					args := cmd.Args().Slice()
+					if len(args) == 0 {
+						args = []string{"."}
+					}
+					return RunRepoDefaultBranch(cfg, runner, args, opts, os.Stdout)
+				},
+			},
 			ArchiveCommand(runner, gh, fsys...),
 			UnarchiveCommand(gh, fsys...),
 		},
@@ -400,6 +458,86 @@ func RunSync(cfg *config.Config, runner git.Runner, args []string, progress bool
 	}
 	tbl.Flush()
 	return nil
+}
+
+// RepoDefaultBranchOptions selects what RunRepoDefaultBranch does.
+type RepoDefaultBranchOptions struct {
+	Set     string
+	Clear   bool
+	Refresh bool
+	Offline bool
+}
+
+// RunRepoDefaultBranch resolves the default branch of the named repos (or all
+// discovered repos when args is empty) and prints one row per repo. With Set
+// or Clear it updates the clone's git config first; Refresh ignores the stored
+// value and detects again. Offline skips remote queries (ADR 0040).
+func RunRepoDefaultBranch(cfg *config.Config, runner git.Runner, args []string, opts RepoDefaultBranchOptions, out io.Writer) error {
+	paths, err := resolveRepoPaths(cfg, runner, args)
+	if err != nil {
+		return err
+	}
+
+	roots := cfg.DiscoveryRootDirs()
+	results := make([]opResult, len(paths))
+	var g errgroup.Group
+	for i, p := range paths {
+		g.Go(func() error {
+			results[i] = defaultBranchOne(p, runner, opts)
+			results[i].name = repoName(roots, p)
+			return nil
+		})
+	}
+	_ = g.Wait() // goroutines always return nil; outcomes are written to results[i]
+
+	tbl := ui.NewTableWriter(out)
+	for _, r := range results {
+		tbl.Row(r.name, r.render())
+	}
+	tbl.Flush()
+	return nil
+}
+
+func defaultBranchOne(repoPath string, runner git.Runner, opts RepoDefaultBranchOptions) opResult {
+	dry := trace.IsDry(runner)
+	if opts.Set != "" {
+		if dry {
+			return opResult{sym: ui.SymPlan, msg: fmt.Sprintf("would set default branch to %s", opts.Set)}
+		}
+		if err := runner.ConfigSet(repoPath, git.DefaultBranchConfigKey, opts.Set); err != nil {
+			return opResult{sym: ui.SymFail, msg: fmt.Sprintf("set default branch: %v", err)}
+		}
+		return opResult{sym: ui.SymOK, msg: fmt.Sprintf("%s (override)", opts.Set)}
+	}
+	if opts.Clear {
+		if dry {
+			return opResult{sym: ui.SymPlan, msg: "would clear the stored default branch and re-detect"}
+		}
+		if err := runner.ConfigUnset(repoPath, git.DefaultBranchConfigKey); err != nil {
+			return opResult{sym: ui.SymFail, msg: fmt.Sprintf("clear default branch: %v", err)}
+		}
+		// Fall through to re-detect.
+	}
+
+	info, err := git.ResolveDefaultBranch(runner, repoPath, git.DefaultBranchOptions{
+		Refresh: opts.Refresh || opts.Clear,
+		Offline: opts.Offline,
+	})
+	if err != nil {
+		return opResult{sym: ui.SymFail, msg: fmt.Sprintf("unknown — %v", err)}
+	}
+
+	value := fmt.Sprintf("%s (%s)", info.Branch, info.Source)
+	switch {
+	case info.Stale:
+		return opResult{sym: ui.SymWarn, msg: fmt.Sprintf("%s — origin/HEAD points to %s; --refresh updates", value, info.RemoteHead)}
+	case info.Changed && info.Source == git.DefaultBranchRemote:
+		return opResult{sym: ui.SymOK, msg: fmt.Sprintf("%s, was %s", value, info.Stored)}
+	case info.Changed && info.Source == git.DefaultBranchLocal:
+		return opResult{sym: ui.SymOK, msg: fmt.Sprintf("%s; stored %s left unchanged", value, info.Stored)}
+	default:
+		return opResult{sym: ui.SymOK, msg: value}
+	}
 }
 
 // repoLabel returns a function that turns the directory git ran in into the

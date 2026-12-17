@@ -137,6 +137,32 @@ A repo argument of "." means the repo containing the current directory.
 |------|-------|---------|-------------|
 | `--progress` |  |  | show live per-repo progress indicators |
 
+### `wtg repo default-branch`
+
+**show, set, or refresh repos' default branch**
+
+```sh
+wtg repo default-branch [flags] [<repo>...]
+```
+
+Resolves each repo's default branch and prints its value and source
+(override, remote, or local). Without repo arguments it uses the repo
+containing the current directory.
+
+The value is cached in the repo clone's git config as wtg.defaultBranch,
+which is also a user override: wtg repo default-branch --set &lt;branch&gt;
+writes it, and --clear removes it and re-detects. An origin/HEAD that
+points elsewhere is reported, never overwritten automatically.
+
+#### Flags
+
+| Flag | Alias | Default | Description |
+|------|-------|---------|-------------|
+| `--clear` |  |  | remove the stored value and re-detect |
+| `--offline` |  |  | do not query the remote; use the cached origin/HEAD and local branches only |
+| `--refresh` |  |  | re-detect instead of using the stored value |
+| `--set` |  |  | override this clone's default branch (git config wtg.defaultBranch) |
+
 ### `wtg repo archive`
 
 **retire main repo clones by moving them to an archive directory**

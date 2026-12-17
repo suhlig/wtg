@@ -273,7 +273,7 @@ func landOne(ctx context.Context, runner git.Runner, gh remote.Runner, sp *state
 	if baseBranch == "" {
 		baseBranch, err = runner.DefaultBranch(r.WorktreePath)
 		if err != nil {
-			return fail("cannot determine default branch: %v", err)
+			return fail("%v", err)
 		}
 	}
 	base := "origin/" + baseBranch

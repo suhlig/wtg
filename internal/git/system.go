@@ -332,6 +332,36 @@ func (r *SystemRunner) BranchMerged(repoPath, branch string) (bool, error) {
 	return true, nil
 }
 
+// LocalBranches lists the names of local branches.
+func (r *SystemRunner) LocalBranches(repoPath string) ([]string, error) {
+	out, err := r.run(repoPath, "for-each-ref", "--format=%(refname:short)", "refs/heads")
+	if err != nil {
+		return nil, err
+	}
+	if out == "" {
+		return nil, nil
+	}
+	return strings.Split(out, "\n"), nil
+}
+
+// SymbolicRef returns the ref that ref points at.
+func (r *SystemRunner) SymbolicRef(repoPath, ref string) (string, error) {
+	out, err := r.run(repoPath, "symbolic-ref", ref)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(out), nil
+}
+
+// IsBare reports whether repoPath is a bare repository.
+func (r *SystemRunner) IsBare(repoPath string) (bool, error) {
+	out, err := r.run(repoPath, "rev-parse", "--is-bare-repository")
+	if err != nil {
+		return false, err
+	}
+	return strings.TrimSpace(out) == "true", nil
+}
+
 // --- Status ---
 
 func (r *SystemRunner) Status(repoPath string) (RepoStatus, error) {
@@ -369,54 +399,31 @@ func (r *SystemRunner) PendingWork(repoPath string) (int, int, error) {
 // default branch of the "origin" remote.
 const remoteHeadRef = "refs/remotes/origin/HEAD"
 
-// DefaultBranch returns the default branch of the "origin" remote, e.g. "main".
-//
-// It reads the cached origin/HEAD symbolic ref, which git populates on clone.
-// That ref is absent in some repos (e.g. those not created by "git clone") and
-// can also be a plain commit ref rather than a symbolic one, in which case
-// "git symbolic-ref" fails with "is not a symbolic ref". When the cached ref
-// cannot be read, DefaultBranch asks the remote via "git remote set-head origin
-// --auto" — which discovers and repairs origin/HEAD — and reads it again.
-//
-// That repair fails when origin's default branch has never been fetched, since
-// git refuses to point origin/HEAD at a remote-tracking ref that does not exist
-// locally ("Not a valid ref: refs/remotes/origin/<branch>"). DefaultBranch then
-// falls back to asking the remote directly with "git ls-remote --symref origin
-// HEAD", which does not depend on any local ref.
+// DefaultBranch returns the repo's default branch, resolving it through
+// ResolveDefaultBranch (ADR 0040).
 func (r *SystemRunner) DefaultBranch(repoPath string) (string, error) {
-	out, err := r.run(repoPath, "symbolic-ref", remoteHeadRef)
-	if err == nil {
-		return branchFromSymref(out)
+	info, err := ResolveDefaultBranch(r, repoPath, DefaultBranchOptions{})
+	if err != nil {
+		return "", err
 	}
-
-	// The cached ref is missing or is not a symbolic ref; ask the remote to
-	// discover and repair it, then read it back.
-	if _, repairErr := r.run(repoPath, "remote", "set-head", "origin", "--auto"); repairErr != nil {
-		err = repairErr
-	} else if out, err = r.run(repoPath, "symbolic-ref", remoteHeadRef); err == nil {
-		return branchFromSymref(out)
-	}
-
-	// Neither the cached ref nor its repair produced a value. Ask the remote
-	// directly: "ls-remote" reports the branch HEAD points at without relying on
-	// any local ref, so it also works before the default branch has been fetched.
-	if lsOut, lsErr := r.run(repoPath, "ls-remote", "--symref", "origin", "HEAD"); lsErr == nil {
-		if branch, parseErr := parseRemoteHead(lsOut); parseErr == nil {
-			return branch, nil
-		}
-	}
-	return "", fmt.Errorf("cannot determine default branch: %w", err)
+	return info.Branch, nil
 }
 
-// branchFromSymref converts the output of
-// "git symbolic-ref refs/remotes/origin/HEAD" into a branch name, e.g.
-// "refs/remotes/origin/main" yields "main".
-func branchFromSymref(out string) (string, error) {
-	_, branch, ok := strings.Cut(out, "refs/remotes/origin/")
-	if !ok {
-		return "", fmt.Errorf("unexpected symbolic-ref output: %q", out)
+// RemoteSetHead asks the remote for its default branch and updates
+// refs/remotes/<remote>/HEAD.
+func (r *SystemRunner) RemoteSetHead(repoPath, remote string) error {
+	_, err := r.run(repoPath, "remote", "set-head", remote, "--auto")
+	return err
+}
+
+// LSRemoteHead asks the remote for the branch its HEAD points at, without
+// relying on any local ref.
+func (r *SystemRunner) LSRemoteHead(repoPath string) (string, error) {
+	out, err := r.run(repoPath, "ls-remote", "--symref", "origin", "HEAD")
+	if err != nil {
+		return "", err
 	}
-	return branch, nil
+	return parseRemoteHead(out)
 }
 
 func (r *SystemRunner) Fetch(repoPath string) error {
@@ -484,6 +491,23 @@ func (r *SystemRunner) ConfigGet(repoPath, key string) (string, bool, error) {
 		return "", false, err
 	}
 	return out, true, nil
+}
+
+// ConfigSet writes a key into the repo clone's local git config.
+func (r *SystemRunner) ConfigSet(repoPath, key, value string) error {
+	_, err := r.run(repoPath, "config", "--local", key, value)
+	return err
+}
+
+// ConfigUnset removes a key from the repo clone's local git config. git exits 5
+// when the key is not set locally; treat that as success so clearing is
+// idempotent (a merged read may have found a global or included value).
+func (r *SystemRunner) ConfigUnset(repoPath, key string) error {
+	_, err := r.run(repoPath, "config", "--local", "--unset", key)
+	if err != nil && exitCode(err) == 5 {
+		return nil
+	}
+	return err
 }
 
 // Rebase runs "git rebase --autostash onto". It classifies failures instead of

@@ -80,7 +80,7 @@ func prepareReadOnlyTarget(runner git.Runner, goRunner gomod.Runner, sp *state.S
 func deriveReadOnlyRef(runner git.Runner, goRunner gomod.Runner, sp *state.Space, t *repoTarget, out io.Writer) (string, error) {
 	defaultBranch, err := runner.DefaultBranch(t.repoPath)
 	if err != nil {
-		return "", fmt.Errorf("%s: cannot determine default branch: %w", t.name, err)
+		return "", fmt.Errorf("%s: %w", t.name, err)
 	}
 	fallback := originRefPrefix + defaultBranch
 
