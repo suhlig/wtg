@@ -213,6 +213,29 @@ func (r *SystemRunner) run(repoPath string, args ...string) (string, error) {
 	return strings.TrimRight(string(out), "\n"), nil
 }
 
+// runWithInput executes a read-only git command with input on stdin and returns
+// trimmed stdout. It is used by the local integration checks (patch-id).
+func (r *SystemRunner) runWithInput(repoPath, input string, args ...string) (string, error) {
+	defer r.begin(repoPath, args)()
+	cmd := exec.CommandContext(r.base, "git", append([]string{"-C", repoPath}, args...)...) // #nosec G204 -- git with caller-controlled args
+	cmd.Stdin = strings.NewReader(input)
+	cmd.Env = append(os.Environ(),
+		"GIT_TERMINAL_PROMPT=0",
+		"GIT_SSH_COMMAND=ssh -o BatchMode=yes",
+	)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		code := -1
+		if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
+			code = exitErr.ExitCode()
+		}
+		return "", &runError{args: args, exitCode: code, stderr: stderr.String()}
+	}
+	return strings.TrimRight(string(out), "\n"), nil
+}
+
 // exitCode extracts the exit code from an error returned by run, or -1 if unavailable.
 func exitCode(err error) int {
 	if re, ok := errors.AsType[*runError](err); ok {

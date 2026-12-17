@@ -39,6 +39,7 @@ var dryRunCommands = map[string]bool{
 	"exec":   true,
 	"push":   true,
 	"rebase": true,
+	"prune":  true,
 	"state":  true,
 	"repo":   true,
 	"config": true,
@@ -135,7 +136,7 @@ func main() {
 					rejected = true
 					return ctx, fmt.Errorf(
 						"--dry-run is not yet supported for %q\n\n"+
-							"Supported commands: land, status, path, new, delete, add, remove, exec, push, rebase, repo, config, state\n\n"+
+							"Supported commands: land, status, path, new, delete, add, remove, exec, push, rebase, prune, repo, config, state\n\n"+
 							"Run without --dry-run, or check the progress in docs/adr/0021-dry-run.md",
 						subcmd,
 					)
@@ -189,6 +190,7 @@ func main() {
 			cmd.PushCommand(gitRunner),
 			cmd.RebaseCommand(gitRunner),
 			cmd.LandCommand(gitRunner, ghRunner, fs),
+			cmd.PruneCommand(gitRunner, ghRunner, fs),
 			cmd.PathCommand(),
 			cmd.StateCommand(fs),
 		},

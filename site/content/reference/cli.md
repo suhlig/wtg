@@ -518,6 +518,36 @@ The workspace argument is optional when run from inside a workspace.
 | `--no-link` |  |  | skip linking sibling pull requests |
 | `--strategy` |  |  | override land strategy for all repos ("merge" or "pr") |
 
+## `wtg prune`
+
+**remove workspaces whose work is already integrated into their base**
+
+```sh
+wtg prune [flags] [<workspace>...]
+```
+
+Finds workspaces whose branch members are integrated into their effective base
+branch (locally, or with --check-pr via a merged pull request), whose worktrees
+have no uncommitted changes, and whose branches have no commits that exist only
+locally. Integrated workspaces younger than --min-age are skipped.
+
+Without workspace arguments every known workspace is considered. A candidate
+is removed like "wtg delete": worktrees and the workspace state are removed;
+branches are kept unless --delete-branch is given (--no-delete-branch is the
+default). --offline forbids all network checks; --yes answers the same
+confirmation prompts delete would ask.
+
+### Flags
+
+| Flag | Alias | Default | Description |
+|------|-------|---------|-------------|
+| `--check-pr` |  |  | ask gh for a merged pull request when local integration checks are inconclusive |
+| `--delete-branch` |  |  | also delete each workspace branch (like delete -d) |
+| `--min-age` |  | `24h0m0s` | skip workspaces created more recently than this (0 disables) |
+| `--no-delete-branch` |  |  | keep workspace branches (the default) |
+| `--offline` |  |  | do not query the remote (no gh calls) |
+| `--yes` | `-y` |  | answer confirmation prompts with yes (required when stdin is not a terminal) |
+
 ## `wtg path`
 
 **print the root path of a workspace**

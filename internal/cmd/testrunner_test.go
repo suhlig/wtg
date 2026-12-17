@@ -47,6 +47,7 @@ type testRunner struct {
 	localBranchesFn       func(repoPath string) ([]string, error)
 	symbolicRefFn         func(repoPath, ref string) (string, error)
 	isBareFn              func(repoPath string) (bool, error)
+	checkIntegratedFn     func(repoPath, baseRef, branchRef string) (string, bool, error)
 	remoteSetHeadFn       func(repoPath, remote string) error
 	lsRemoteHeadFn        func(repoPath string) (string, error)
 }
@@ -126,6 +127,13 @@ func (r *testRunner) BranchMerged(repoPath, branch string) (bool, error) {
 		panic(fmt.Sprintf("unexpected BranchMerged(%q, %q)", repoPath, branch))
 	}
 	return r.branchMergedFn(repoPath, branch)
+}
+
+func (r *testRunner) CheckIntegrated(repoPath, baseRef, branchRef string) (string, bool, error) {
+	if r.checkIntegratedFn == nil {
+		return "", false, fmt.Errorf("unexpected CheckIntegrated(%q, %q, %q)", repoPath, baseRef, branchRef)
+	}
+	return r.checkIntegratedFn(repoPath, baseRef, branchRef)
 }
 
 func (r *testRunner) Status(repoPath string) (git.RepoStatus, error) {

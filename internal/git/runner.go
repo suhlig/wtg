@@ -71,7 +71,12 @@ type Runner interface {
 	BranchExists(repoPath, branch string) (bool, error)
 	RemoteBranchExists(repoPath, branch string) (bool, error)
 	BranchDelete(repoPath, branch string, force bool) error
-	BranchMerged(repoPath, branch string) (bool, error) // is branch merged into HEAD?
+	// BranchMerged reports whether branch is merged into HEAD.
+	BranchMerged(repoPath, branch string) (bool, error)
+	// CheckIntegrated reports whether branchRef is already integrated into
+	// baseRef using local checks (ADR 0034 D2). On success reason names the
+	// check that matched.
+	CheckIntegrated(repoPath, baseRef, branchRef string) (reason string, integrated bool, err error)
 	// LocalBranches lists local branch names (git for-each-ref refs/heads).
 	LocalBranches(repoPath string) ([]string, error)
 	// SymbolicRef returns the ref that ref points at (git symbolic-ref).

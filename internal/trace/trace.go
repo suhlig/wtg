@@ -135,7 +135,7 @@ func Classify(args []string) bool {
 	}
 	verb := args[0]
 	switch verb {
-	case "rev-parse", "rev-list", "merge-base", "show", "for-each-ref":
+	case "rev-parse", "rev-list", "merge-base", "show", "for-each-ref", "diff", "diff-tree", "merge-tree", "patch-id":
 		// all reads
 		return true
 	case "symbolic-ref":

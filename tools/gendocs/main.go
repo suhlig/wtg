@@ -80,6 +80,7 @@ func buildApp() *cli.Command {
 			cmd.PushCommand(nil),
 			cmd.RebaseCommand(nil),
 			cmd.LandCommand(nil, nil),
+			cmd.PruneCommand(nil, nil),
 			cmd.PathCommand(),
 			cmd.StateCommand(),
 		},

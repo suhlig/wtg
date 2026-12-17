@@ -1,0 +1,380 @@
+package cmd
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/urfave/cli/v3"
+	"golang.org/x/sync/errgroup"
+	"golang.org/x/term"
+
+	"github.com/suhlig/wtg/internal/config"
+	"github.com/suhlig/wtg/internal/git"
+	"github.com/suhlig/wtg/internal/remote"
+	"github.com/suhlig/wtg/internal/state"
+	"github.com/suhlig/wtg/internal/trace"
+	"github.com/suhlig/wtg/internal/ui"
+)
+
+// PruneCommand returns the `wtg prune` command (ADR 0034).
+func PruneCommand(runner git.Runner, gh remote.Runner, fsys ...trace.FS) *cli.Command {
+	return &cli.Command{
+		Name:      "prune",
+		Usage:     "remove workspaces whose work is already integrated into their base",
+		ArgsUsage: "[<workspace>...]",
+		Description: `Finds workspaces whose branch members are integrated into their effective base
+branch (locally, or with --check-pr via a merged pull request), whose worktrees
+have no uncommitted changes, and whose branches have no commits that exist only
+locally. Integrated workspaces younger than --min-age are skipped.
+
+Without workspace arguments every known workspace is considered. A candidate
+is removed like "wtg delete": worktrees and the workspace state are removed;
+branches are kept unless --delete-branch is given (--no-delete-branch is the
+default). --offline forbids all network checks; --yes answers the same
+confirmation prompts delete would ask.`,
+		ShellComplete: completeSpaces,
+		Flags: []cli.Flag{
+			&cli.DurationFlag{
+				Name:  "min-age",
+				Value: 24 * time.Hour,
+				Usage: "skip workspaces created more recently than this (0 disables)",
+			},
+			&cli.BoolFlag{
+				Name:  "delete-branch",
+				Usage: "also delete each workspace branch (like delete -d)",
+			},
+			&cli.BoolFlag{
+				Name:  "no-delete-branch",
+				Usage: "keep workspace branches (the default)",
+			},
+			&cli.BoolFlag{
+				Name:  "check-pr",
+				Usage: "ask gh for a merged pull request when local integration checks are inconclusive",
+			},
+			&cli.BoolFlag{
+				Name:  "offline",
+				Usage: "do not query the remote (no gh calls)",
+			},
+			&cli.BoolFlag{
+				Name:    "yes",
+				Aliases: []string{"y"},
+				Usage:   "answer confirmation prompts with yes (required when stdin is not a terminal)",
+			},
+		},
+		Action: func(ctx context.Context, cmd *cli.Command) error {
+			if cmd.Bool("delete-branch") && cmd.Bool("no-delete-branch") {
+				return fmt.Errorf("--delete-branch and --no-delete-branch cannot be combined")
+			}
+			if cmd.Duration("min-age") < 0 {
+				return fmt.Errorf("--min-age must not be negative")
+			}
+			cfg, err := config.Load(cmd.Root().String("config"))
+			if err != nil {
+				return err
+			}
+			state.SetSpacesRoot(cfg.Spaces.RootDir)
+			return RunSpacePrune(ctx, cfg, runner, gh, SpacePruneArgs{
+				Names:        cmd.Args().Slice(),
+				MinAge:       cmd.Duration("min-age"),
+				DeleteBranch: cmd.Bool("delete-branch"),
+				CheckPR:      cmd.Bool("check-pr"),
+				Offline:      cmd.Bool("offline"),
+				Yes:          cmd.Bool("yes"),
+				NoTerminal:   !term.IsTerminal(int(os.Stdin.Fd())),
+			}, os.Stdin, os.Stdout, fsys...)
+		},
+	}
+}
+
+// SpacePruneArgs holds parsed arguments for RunSpacePrune.
+type SpacePruneArgs struct {
+	Names        []string
+	MinAge       time.Duration
+	DeleteBranch bool
+	CheckPR      bool
+	Offline      bool
+	Yes          bool
+	NoTerminal   bool
+}
+
+type pruneOutcome struct {
+	name       string
+	space      *state.Space
+	candidate  bool
+	reason     string   // kept or integration reason
+	warning    bool     // kept because of a warning (non-zero exit)
+	integrated []string // per-repo integration detail for candidate rows
+	row        opResult
+}
+
+type pruneTarget struct {
+	name    string
+	space   *state.Space
+	missing state.MissingReason
+}
+
+// RunSpacePrune finds integrated workspaces and optionally removes them.
+func RunSpacePrune(ctx context.Context, cfg *config.Config, runner git.Runner, gh remote.Runner, args SpacePruneArgs, in io.Reader, out io.Writer, fsys ...trace.FS) error {
+	targets, err := pruneTargets(args.Names)
+	if err != nil {
+		return err
+	}
+	dry := trace.IsDry(runner)
+
+	outcomes := make([]pruneOutcome, len(targets))
+	var g errgroup.Group
+	for i, t := range targets {
+		outcomes[i].name = t.name
+		outcomes[i].space = t.space
+		if t.space == nil {
+			outcomes[i].reason = string(t.missing)
+			continue
+		}
+		g.Go(func() error {
+			res := evaluatePrune(ctx, cfg, runner, gh, t.space, args)
+			res.name = t.name
+			res.space = t.space
+			outcomes[i] = res
+			return nil
+		})
+	}
+	_ = g.Wait() // goroutines always return nil; outcomes are written to outcomes[i]
+
+	spaces := make([]*state.Space, 0, len(targets))
+	for _, t := range targets {
+		if t.space != nil {
+			spaces = append(spaces, t.space)
+		}
+	}
+	current := spaceContainingCWD(spaces)
+	currentPruned := false
+	if !dry {
+		currentPruned = runPruneDeletions(ctx, cfg, runner, gh, args, in, outcomes, current, fsys...)
+	}
+
+	tbl := ui.NewTableWriter(out)
+	var attention []string
+	for i := range outcomes {
+		o := &outcomes[i]
+		if o.row.msg == "" {
+			o.row = pruneRow(*o, args, dry)
+		}
+		tbl.Row(o.name, o.row.render())
+		if o.warning {
+			attention = append(attention, o.name)
+		}
+	}
+	tbl.Flush()
+
+	if currentPruned {
+		_, _ = fmt.Fprintf(out, "%s your working directory is inside workspace %q; cd elsewhere after deletion\n",
+			ui.SymWarn, current.Name)
+	}
+	if len(attention) > 0 {
+		return fmt.Errorf("prune kept %d workspace(s) needing attention: %s", len(attention), strings.Join(attention, ", "))
+	}
+	return nil
+}
+
+func pruneTargets(names []string) ([]pruneTarget, error) {
+	if len(names) > 0 {
+		targets := make([]pruneTarget, len(names))
+		for i, name := range names {
+			sp, err := state.Load(name)
+			if err != nil {
+				return nil, fmt.Errorf("load space %q: %w", name, err)
+			}
+			targets[i] = pruneTarget{name: name, space: sp}
+		}
+		return targets, nil
+	}
+	entries, err := state.ListEntries()
+	if err != nil {
+		return nil, fmt.Errorf("list spaces: %w", err)
+	}
+	targets := make([]pruneTarget, len(entries))
+	for i, e := range entries {
+		targets[i] = pruneTarget{name: e.Name, space: e.Space, missing: e.Missing}
+	}
+	return targets, nil
+}
+
+func pruneRow(o pruneOutcome, args SpacePruneArgs, dry bool) opResult {
+	if o.warning {
+		return opResult{sym: ui.SymWarn, msg: fmt.Sprintf("kept — %s", o.reason)}
+	}
+	if o.candidate {
+		core := strings.Join(o.integrated, "; ")
+		if dry {
+			note := "would remove worktrees and state (branches kept)"
+			if args.DeleteBranch {
+				note = "would remove worktrees, state, and branches"
+			}
+			return opResult{sym: ui.SymPlan, msg: fmt.Sprintf("would prune — %s; %s", core, note)}
+		}
+		return opResult{sym: ui.SymOK, msg: fmt.Sprintf("pruned — %s", core)}
+	}
+	return opResult{sym: ui.SymSkipped, msg: fmt.Sprintf("kept — %s", o.reason)}
+}
+
+// evaluatePrune applies the age, integration, and safety checks for one
+// workspace (ADR 0034 D1, D2, D3).
+func evaluatePrune(ctx context.Context, cfg *config.Config, runner git.Runner, gh remote.Runner, sp *state.Space, args SpacePruneArgs) pruneOutcome {
+	out := pruneOutcome{name: sp.Name, space: sp}
+
+	if args.MinAge > 0 && !sp.CreatedAt.IsZero() && time.Since(sp.CreatedAt) < args.MinAge {
+		out.reason = fmt.Sprintf("younger than %s", args.MinAge)
+		return out
+	}
+
+	var members []state.RepoEntry
+	for _, r := range sp.Repos {
+		if r.Symlink || r.ReadOnly {
+			continue
+		}
+		members = append(members, r)
+	}
+	if len(members) == 0 {
+		out.reason = "no branch members"
+		return out
+	}
+
+	var integrated []string
+	var warnings []string
+	var notIntegrated []string
+	for _, r := range members {
+		base := r.Base
+		if base == "" {
+			var err error
+			base, err = runner.DefaultBranch(r.WorktreePath)
+			if err != nil {
+				warnings = append(warnings, fmt.Sprintf("%s: cannot determine base: %v", r.Name, err))
+				continue
+			}
+		}
+		baseRef := "origin/" + base
+		if _, err := runner.ResolveRef(r.WorktreePath, baseRef); err != nil {
+			if _, localErr := runner.ResolveRef(r.WorktreePath, base); localErr != nil {
+				warnings = append(warnings, fmt.Sprintf("%s: base %q does not resolve: %v", r.Name, base, localErr))
+				continue
+			}
+			baseRef = base
+		}
+
+		reason, ok, err := runner.CheckIntegrated(r.WorktreePath, baseRef, sp.Branch)
+		if err != nil {
+			warnings = append(warnings, fmt.Sprintf("%s: integration check failed: %v", r.Name, err))
+			continue
+		}
+		if !ok {
+			if args.CheckPR && !args.Offline {
+				if pr := mergedPRForBranch(ctx, runner, gh, r, sp.Branch); pr != "" {
+					integrated = append(integrated, fmt.Sprintf("%s: PR %s merged (base %s)", r.Name, pr, baseRef))
+					continue
+				}
+			}
+			notIntegrated = append(notIntegrated, fmt.Sprintf("%s: %s (base %s)", r.Name, reason, baseRef))
+			continue
+		}
+		integrated = append(integrated, fmt.Sprintf("%s: %s (base %s)", r.Name, reason, baseRef))
+	}
+
+	if len(warnings) > 0 {
+		out.warning = true
+		out.reason = strings.Join(warnings, "; ")
+		return out
+	}
+	if len(notIntegrated) > 0 {
+		out.reason = strings.Join(notIntegrated, "; ")
+		return out
+	}
+	out.integrated = integrated
+
+	// Safety gates shared with delete: clean worktrees, no unpushed commits,
+	// unchanged always.secrets copies.
+	for _, r := range members {
+		st, err := runner.Status(r.WorktreePath)
+		if err != nil {
+			warnings = append(warnings, fmt.Sprintf("%s: status: %v", r.Name, err))
+			continue
+		}
+		if len(st.Files) > 0 {
+			warnings = append(warnings, fmt.Sprintf("%s: has uncommitted changes", r.Name))
+		}
+		if st.Branch != sp.Branch {
+			on := st.Branch
+			if on == "" {
+				on = "detached HEAD"
+			}
+			warnings = append(warnings, fmt.Sprintf("%s: on %s, expected %s", r.Name, on, sp.Branch))
+		}
+		if changed := changedSecrets(cfg, r); len(changed) > 0 {
+			warnings = append(warnings, fmt.Sprintf("%s: changed always.secrets: %s", r.Name, strings.Join(changed, ", ")))
+		}
+		msgs, _ := branchWarnings(ctx, runner, gh, r, sp.Branch, st.Branch, args.CheckPR && !args.Offline)
+		warnings = append(warnings, msgs...)
+	}
+	if len(warnings) > 0 {
+		out.warning = true
+		out.reason = strings.Join(warnings, "; ")
+		return out
+	}
+
+	out.candidate = true
+	return out
+}
+
+// runPruneDeletions deletes candidate workspaces in parallel; the current
+// directory's workspace is deleted last (ADR 0034 D6). It reports whether that
+// current workspace was pruned.
+func runPruneDeletions(ctx context.Context, cfg *config.Config, runner git.Runner, gh remote.Runner, args SpacePruneArgs, in io.Reader, outcomes []pruneOutcome, current *state.Space, fsys ...trace.FS) bool {
+	currentIdx := -1
+	var parallel []int
+	for i := range outcomes {
+		if !outcomes[i].candidate || outcomes[i].space == nil {
+			continue
+		}
+		if current != nil && outcomes[i].name == current.Name {
+			currentIdx = i
+			continue
+		}
+		parallel = append(parallel, i)
+	}
+
+	deleteOne := func(i int) bool {
+		o := &outcomes[i]
+		var buf bytes.Buffer
+		err := RunSpaceDelete(ctx, cfg, runner, gh, SpaceDeleteArgs{
+			Name:         o.name,
+			DeleteBranch: args.DeleteBranch,
+			Yes:          args.Yes,
+			NoTerminal:   args.NoTerminal,
+		}, in, &buf, fsys...)
+		if err != nil {
+			o.candidate = false
+			o.warning = true
+			o.reason = err.Error()
+			o.row = opResult{sym: ui.SymWarn, msg: fmt.Sprintf("kept — %s", err.Error())}
+			return false
+		}
+		o.row = opResult{sym: ui.SymOK, msg: fmt.Sprintf("pruned — %s", strings.Join(o.integrated, "; "))}
+		return true
+	}
+
+	var g errgroup.Group
+	for _, i := range parallel {
+		g.Go(func() error { deleteOne(i); return nil })
+	}
+	_ = g.Wait()
+
+	prunedCurrent := false
+	if currentIdx >= 0 {
+		prunedCurrent = deleteOne(currentIdx)
+	}
+	return prunedCurrent
+}
