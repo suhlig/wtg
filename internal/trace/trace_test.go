@@ -172,7 +172,7 @@ func TestRecorder_groupsSortedByRepo(t *testing.T) {
 	if apiPush < 0 || apiConfig < 0 || webPush < 0 {
 		t.Fatalf("missing recorded lines: %q", out)
 	}
-	if !(apiPush < apiConfig && apiConfig < webPush) {
+	if apiPush >= apiConfig || apiConfig >= webPush {
 		t.Errorf("groups should be sorted by repo with sequence order kept inside each group: %q", out)
 	}
 }
