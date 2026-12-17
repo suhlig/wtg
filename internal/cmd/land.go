@@ -66,6 +66,7 @@ The workspace argument is optional when run from inside a workspace.`,
 				Name:  "delete-remote-branch",
 				Usage: "after a merge-landing, delete origin/<branch> (merge strategy only)",
 			},
+			outputFormatFlag(),
 		},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
 			spaceName, err := resolveSpaceArg(cmd.Args().First(), cmd.Args().Len() == 0)
@@ -78,6 +79,7 @@ The workspace argument is optional when run from inside a workspace.`,
 				Draft:              cmd.Bool("draft"),
 				NoLink:             cmd.Bool("no-link"),
 				DeleteRemoteBranch: cmd.Bool("delete-remote-branch"),
+				Format:             cmd.String("format"),
 			}, os.Stdout)
 			if err != nil || !cmd.Bool("delete") {
 				return err
@@ -100,7 +102,25 @@ type SpaceLandArgs struct {
 	Strategy           string // "merge", "pr", or "" (read from git config)
 	Draft              bool
 	NoLink             bool
-	DeleteRemoteBranch bool // --delete-remote-branch: remove origin/<branch> after a merge
+	DeleteRemoteBranch bool   // --delete-remote-branch: remove origin/<branch> after a merge
+	Format             string // table or json
+}
+
+type landRepoJSON struct {
+	Name     string `json:"name"`
+	Outcome  string `json:"outcome"`
+	Message  string `json:"message"`
+	PRNumber int    `json:"pr_number,omitempty"`
+	PRURL    string `json:"pr_url,omitempty"`
+}
+
+type landOutputJSON struct {
+	SchemaVersion int            `json:"schema_version"`
+	Workspace     string         `json:"workspace"`
+	Branch        string         `json:"branch"`
+	DryRun        bool           `json:"dry_run"`
+	Repos         []landRepoJSON `json:"repos"`
+	Attention     []string       `json:"attention"`
 }
 
 // landResult is the outcome of landing one repo.
@@ -111,6 +131,9 @@ type landResult struct {
 
 // RunSpaceLand publishes each repo's branch. See docs/adr/0019-workspace-land.md.
 func RunSpaceLand(ctx context.Context, runner git.Runner, gh remote.Runner, args SpaceLandArgs, out io.Writer) error {
+	if err := validateFormat(args.Format); err != nil {
+		return err
+	}
 	if args.Strategy != "" && args.Strategy != "merge" && args.Strategy != "pr" {
 		return fmt.Errorf("unknown --strategy %q: must be \"merge\" or \"pr\"", args.Strategy)
 	}
@@ -144,33 +167,87 @@ func RunSpaceLand(ctx context.Context, runner git.Runner, gh remote.Runner, args
 	}
 	wg.Wait()
 
-	tbl := ui.NewTableWriter(out)
-	var attention []string
+	var attentionNames []string
+	var attentionReasons []string
 	for i, res := range results {
 		if res.name == "" {
 			continue
 		}
-		tbl.Row(res.name, res.render())
 		// A read-only member is skipped on purpose, not because it needs
 		// attention, so it does not fail the command (ADR 0024 D7).
 		if sp.Repos[i].ReadOnly {
 			continue
 		}
 		if res.sym == ui.SymFail || res.sym == ui.SymWarn {
-			attention = append(attention, res.name)
-		}
-	}
-	tbl.Flush()
-
-	// Sibling PR linking pass.
-	if !args.NoLink {
-		if err := linkSiblings(ctx, gh, sp.Branch, results, out); err != nil {
-			attention = append(attention, "sibling linking")
+			attentionNames = append(attentionNames, res.name)
+			attentionReasons = append(attentionReasons, fmt.Sprintf("%s: %s", res.name, res.msg))
 		}
 	}
 
-	if len(attention) > 0 {
-		return fmt.Errorf("land needs attention in: %s", strings.Join(attention, ", "))
+	link := func(w io.Writer) {
+		if args.NoLink {
+			return
+		}
+		if err := linkSiblings(ctx, gh, sp.Branch, results, w); err != nil {
+			attentionNames = append(attentionNames, "sibling linking")
+			attentionReasons = append(attentionReasons, "sibling linking: "+err.Error())
+		}
+	}
+
+	if formatIsJSON(args.Format) {
+		// Sibling linking is an effect, not result data: keep stdout pure JSON.
+		link(io.Discard)
+		repos := make([]landRepoJSON, 0, len(results))
+		for i, res := range results {
+			if res.name == "" {
+				continue
+			}
+			outcome := "failed"
+			switch res.sym {
+			case ui.SymOK:
+				outcome = "ok"
+			case ui.SymPlan:
+				outcome = "planned"
+			case ui.SymSkipped:
+				outcome = "skipped"
+			case ui.SymWarn:
+				outcome = "attention"
+				if sp.Repos[i].ReadOnly || sp.Repos[i].Symlink {
+					outcome = "skipped"
+				}
+			}
+			repo := landRepoJSON{Name: res.name, Outcome: outcome, Message: res.msg}
+			if res.pr.Number != 0 {
+				repo.PRNumber = res.pr.Number
+				repo.PRURL = res.pr.URL
+			}
+			repos = append(repos, repo)
+		}
+		doc := landOutputJSON{
+			SchemaVersion: jsonSchemaVersion,
+			Workspace:     sp.Name,
+			Branch:        sp.Branch,
+			DryRun:        trace.IsDry(runner),
+			Repos:         repos,
+			Attention:     append([]string{}, attentionReasons...),
+		}
+		if err := writeJSON(out, doc); err != nil {
+			return err
+		}
+	} else {
+		tbl := ui.NewTableWriter(out)
+		for _, res := range results {
+			if res.name == "" {
+				continue
+			}
+			tbl.Row(res.name, res.render())
+		}
+		tbl.Flush()
+		link(out)
+	}
+
+	if len(attentionNames) > 0 {
+		return fmt.Errorf("land needs attention in: %s", strings.Join(attentionNames, ", "))
 	}
 	return nil
 }

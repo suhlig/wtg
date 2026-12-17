@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `--format=json` on `status`, `repo status`, `repo default-branch`, `land`, and `path` returns stable, versioned JSON documents (`schema_version: 1`) built from the same data as the tables, with an `attention` array for anything needing attention. Schemas are documented in the JSON Output reference and covered by golden tests (ADR 0031)
 - `wtg state` command group: `show`, `migrate`, `reindex`, and `forget` to inspect a workspace's state record, move legacy XDG state files into their workspaces, rebuild the cache index, and drop hand-deleted workspaces from it (ADR 0045)
 - `wtg repo default-branch [<repo>...]` prints each repo's default branch and its source (`override`, `remote`, or `local`); `--set <branch>` stores an override in the clone's `git config --local wtg.defaultBranch`, `--clear` removes it and re-detects, `--refresh` re-detects, and `--offline` skips remote queries. A stored value that disagrees with `origin/HEAD` is reported, never overwritten (ADR 0040)
 

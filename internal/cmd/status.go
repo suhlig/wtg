@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/urfave/cli/v3"
 	"golang.org/x/sync/errgroup"
@@ -40,13 +41,22 @@ directory.`,
 				Aliases: []string{"l"},
 				Usage:   "show individual modified files per repo",
 			},
+			outputFormatFlag(),
 		},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
 			names := cmd.Args().Slice()
 			detailed := cmd.Bool("long")
+			format := cmd.String("format")
+			if err := validateFormat(format); err != nil {
+				return err
+			}
 			if len(names) > 0 {
-				if cfg, err := config.Load(cmd.Root().String("config")); err == nil {
+				cfg, err := config.Load(cmd.Root().String("config"))
+				if err == nil {
 					state.SetSpacesRoot(cfg.Spaces.RootDir)
+				}
+				if formatIsJSON(format) {
+					return RunStatusJSON(cfg, runner, names, os.Stdout)
 				}
 				return RunSpaceStatus(runner, names, detailed, os.Stdout)
 			}
@@ -55,6 +65,9 @@ directory.`,
 				return err
 			}
 			state.SetSpacesRoot(cfg.Spaces.RootDir)
+			if formatIsJSON(format) {
+				return RunStatusJSON(cfg, runner, nil, os.Stdout)
+			}
 			_, _ = fmt.Fprintf(os.Stdout, "%s\n", ui.SectionHeader("REPOS"))
 			if err := RunRepoStatus(cfg, runner, nil, false, os.Stdout); err != nil {
 				return err
@@ -127,6 +140,158 @@ func RunSpaceStatus(runner git.Runner, names []string, detailed bool, out io.Wri
 	return nil
 }
 
+// workspaceRepoJSON is one repo entry in a workspace's status JSON.
+type workspaceRepoJSON struct {
+	Name         string `json:"name"`
+	RepoPath     string `json:"repo_path"`
+	WorktreePath string `json:"worktree_path"`
+	Kind         string `json:"kind"`
+	Branch       string `json:"branch"`
+	Base         string `json:"base,omitempty"`
+	Clean        *bool  `json:"clean,omitempty"`
+	Modified     int    `json:"modified"`
+	Untracked    int    `json:"untracked"`
+	Ahead        int    `json:"ahead"`
+	Behind       int    `json:"behind"`
+	ReadOnly     bool   `json:"read_only"`
+	Ref          string `json:"ref,omitempty"`
+	Error        string `json:"error,omitempty"`
+}
+
+// workspaceStatusJSON is one workspace in the status JSON document.
+type workspaceStatusJSON struct {
+	Name        string              `json:"name"`
+	Path        string              `json:"path"`
+	Branch      string              `json:"branch,omitempty"`
+	CreatedAt   string              `json:"created_at,omitempty"`
+	GoWorkspace bool                `json:"go_workspace"`
+	Missing     string              `json:"missing,omitempty"`
+	Repos       []workspaceRepoJSON `json:"repos"`
+	Drift       []string            `json:"drift,omitempty"`
+}
+
+// statusOutputJSON is the top-level `wtg status --format=json` document.
+type statusOutputJSON struct {
+	SchemaVersion int                   `json:"schema_version"`
+	Repos         []mainRepoStatusJSON  `json:"repos"`
+	Workspaces    []workspaceStatusJSON `json:"workspaces"`
+	Attention     []string              `json:"attention"`
+}
+
+func buildWorkspaceStatusJSON(runner git.Runner, sp *state.Space, attention *[]string) workspaceStatusJSON {
+	w := workspaceStatusJSON{
+		Name:        sp.Name,
+		Path:        sp.Path,
+		Branch:      sp.Branch,
+		GoWorkspace: sp.GoWorkspace,
+		Repos:       []workspaceRepoJSON{},
+	}
+	if !sp.CreatedAt.IsZero() {
+		w.CreatedAt = sp.CreatedAt.Format(time.RFC3339)
+	}
+	results := collectSpaceRepos(runner, sp)
+	for _, rs := range results {
+		kind := "worktree"
+		switch {
+		case rs.entry.Symlink:
+			kind = "symlink"
+		case rs.entry.ReadOnly:
+			kind = "read_only"
+		}
+		j := workspaceRepoJSON{
+			Name:         rs.entry.Name,
+			RepoPath:     rs.entry.RepoPath,
+			WorktreePath: rs.entry.WorktreePath,
+			Kind:         kind,
+			Branch:       rs.st.Branch,
+			Base:         rs.entry.Base,
+			ReadOnly:     rs.entry.ReadOnly,
+			Ref:          rs.entry.Ref,
+		}
+		if rs.err != nil {
+			j.Error = rs.err.Error()
+			*attention = append(*attention, fmt.Sprintf("%s/%s: status unavailable: %v", sp.Name, rs.entry.Name, rs.err))
+		} else if !rs.entry.Symlink {
+			modified, untracked := classifyFiles(rs.st.Files)
+			clean := modified == 0 && untracked == 0
+			j.Clean = &clean
+			j.Modified, j.Untracked = modified, untracked
+			j.Ahead, j.Behind = rs.st.Ahead, rs.st.Behind
+			if modified+untracked > 0 {
+				*attention = append(*attention, fmt.Sprintf("%s/%s: uncommitted changes", sp.Name, rs.entry.Name))
+			}
+			if !rs.entry.ReadOnly && sp.Branch != "" && rs.st.Branch != sp.Branch {
+				on := rs.st.Branch
+				if on == "" {
+					on = "detached HEAD"
+				}
+				*attention = append(*attention, fmt.Sprintf("%s/%s: on branch %s, expected %s", sp.Name, rs.entry.Name, on, sp.Branch))
+			}
+		}
+		w.Repos = append(w.Repos, j)
+	}
+	for _, f := range driftFindings(runner, sp.Repos) {
+		w.Drift = append(w.Drift, f.text)
+	}
+	return w
+}
+
+func missingWorkspaceStatusJSON(e state.Entry) workspaceStatusJSON {
+	return workspaceStatusJSON{
+		Name:    e.Name,
+		Path:    e.Path,
+		Missing: string(e.Missing),
+		Repos:   []workspaceRepoJSON{},
+	}
+}
+
+// RunStatusJSON emits the `wtg status --format=json` document. With no names
+// the document contains the main repo clones and all workspaces; with names it
+// contains only the named workspaces. stdout receives only the JSON document
+// (ADR 0031 D5).
+func RunStatusJSON(cfg *config.Config, runner git.Runner, names []string, out io.Writer) error {
+	doc := statusOutputJSON{
+		SchemaVersion: jsonSchemaVersion,
+		Repos:         []mainRepoStatusJSON{},
+		Workspaces:    []workspaceStatusJSON{},
+		Attention:     []string{},
+	}
+	if len(names) == 0 {
+		if cfg != nil {
+			infos, err := collectRepoStatuses(cfg, runner, nil, true)
+			if err != nil {
+				return err
+			}
+			for _, info := range infos {
+				doc.Repos = append(doc.Repos, info.json())
+				doc.Attention = append(doc.Attention, info.attention()...)
+			}
+		}
+		entries, err := state.ListEntries()
+		if err != nil {
+			return fmt.Errorf("list spaces: %w", err)
+		}
+		for _, e := range entries {
+			if e.Space == nil {
+				doc.Workspaces = append(doc.Workspaces, missingWorkspaceStatusJSON(e))
+				doc.Attention = append(doc.Attention, fmt.Sprintf("%s: %s", e.Name, e.Missing))
+				continue
+			}
+			doc.Workspaces = append(doc.Workspaces, buildWorkspaceStatusJSON(runner, e.Space, &doc.Attention))
+		}
+	} else {
+		for _, name := range names {
+			sp, err := state.Load(name)
+			if err != nil {
+				return fmt.Errorf("load space %q: %w", name, err)
+			}
+			doc.Workspaces = append(doc.Workspaces, buildWorkspaceStatusJSON(runner, sp, &doc.Attention))
+		}
+	}
+	sort.Slice(doc.Workspaces, func(i, j int) bool { return doc.Workspaces[i].Name < doc.Workspaces[j].Name })
+	return writeJSON(out, doc)
+}
+
 // spaceContainingCWD returns the first space whose path contains the current
 // working directory, or nil if the CWD is not inside any known space.
 func spaceContainingCWD(spaces []*state.Space) *state.Space {
@@ -150,14 +315,8 @@ type repoStatusResult struct {
 	err   error
 }
 
-// printSpaceDetail prints the space header followed by a per-repo status table.
-// When detailed is true it appends modified-file listings under each dirty repo.
-func printSpaceDetail(runner git.Runner, sp *state.Space, detailed bool, out io.Writer) error {
-	_, _ = fmt.Fprintf(out, "%s  %s\n",
-		ui.Bold.Render(sp.Name),
-		ui.Muted.Render(sp.Path),
-	)
-
+// collectSpaceRepos gathers status for each non-symlink repo in a space.
+func collectSpaceRepos(runner git.Runner, sp *state.Space) []repoStatusResult {
 	results := make([]repoStatusResult, len(sp.Repos))
 	var g errgroup.Group
 	for i, r := range sp.Repos {
@@ -172,6 +331,18 @@ func printSpaceDetail(runner git.Runner, sp *state.Space, detailed bool, out io.
 		})
 	}
 	_ = g.Wait() // goroutines always return nil; outcomes are written to results[i]
+	return results
+}
+
+// printSpaceDetail prints the space header followed by a per-repo status table.
+// When detailed is true it appends modified-file listings under each dirty repo.
+func printSpaceDetail(runner git.Runner, sp *state.Space, detailed bool, out io.Writer) error {
+	_, _ = fmt.Fprintf(out, "%s  %s\n",
+		ui.Bold.Render(sp.Name),
+		ui.Muted.Render(sp.Path),
+	)
+
+	results := collectSpaceRepos(runner, sp)
 
 	// Render repo rows into a buffer so column widths are computed across
 	// all repos before we interleave file lines in detailed mode.

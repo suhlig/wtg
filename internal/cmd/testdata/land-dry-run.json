@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "workspace": "feat",
+  "branch": "feat",
+  "dry_run": true,
+  "repos": [
+    {
+      "name": "github.com/owner/api",
+      "outcome": "planned",
+      "message": "would push feat to origin/main"
+    }
+  ],
+  "attention": []
+}

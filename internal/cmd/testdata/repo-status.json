@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "repos": [
+    {
+      "name": "api",
+      "path": "$ROOT/api",
+      "branch": "main",
+      "default_branch": "main",
+      "clean": true,
+      "modified": 0,
+      "untracked": 0,
+      "ahead": 0,
+      "behind": 0,
+      "upstream": "origin/main",
+      "remote_url": "https://example.com/api.git"
+    },
+    {
+      "name": "web",
+      "path": "$ROOT/web",
+      "branch": "feature/x",
+      "default_branch": "main",
+      "clean": false,
+      "modified": 0,
+      "untracked": 1,
+      "ahead": 1,
+      "behind": 2,
+      "upstream": "origin/feature/x",
+      "remote_url": "https://example.com/web.git"
+    }
+  ],
+  "attention": [
+    "web: uncommitted changes",
+    "web: on branch feature/x, expected main"
+  ]
+}

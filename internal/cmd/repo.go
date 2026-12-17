@@ -89,13 +89,14 @@ current directory.`,
 						Aliases: []string{"l"},
 						Usage:   "also show remote URL and local path",
 					},
+					outputFormatFlag(),
 				},
 				Action: func(ctx context.Context, cmd *cli.Command) error {
 					cfg, err := config.Load(cmd.String("config"))
 					if err != nil {
 						return err
 					}
-					return RunRepoStatus(cfg, runner, cmd.Args().Slice(), cmd.Bool("long"), os.Stdout)
+					return RunRepoStatusFormat(cfg, runner, cmd.Args().Slice(), cmd.Bool("long"), cmd.String("format"), os.Stdout)
 				},
 			},
 			{
@@ -168,6 +169,7 @@ points elsewhere is reported, never overwritten automatically.`,
 						Name:  "offline",
 						Usage: "do not query the remote; use the cached origin/HEAD and local branches only",
 					},
+					outputFormatFlag(),
 				},
 				Action: func(ctx context.Context, cmd *cli.Command) error {
 					cfg, err := config.Load(cmd.String("config"))
@@ -179,6 +181,7 @@ points elsewhere is reported, never overwritten automatically.`,
 						Clear:   cmd.Bool("clear"),
 						Refresh: cmd.Bool("refresh"),
 						Offline: cmd.Bool("offline"),
+						Format:  cmd.String("format"),
 					}
 					if opts.Set != "" && opts.Clear {
 						return fmt.Errorf("--set and --clear cannot be combined")
@@ -466,6 +469,35 @@ type RepoDefaultBranchOptions struct {
 	Clear   bool
 	Refresh bool
 	Offline bool
+	Format  string
+}
+
+type defaultBranchJSON struct {
+	Name       string `json:"name"`
+	Path       string `json:"path"`
+	Branch     string `json:"branch,omitempty"`
+	Source     string `json:"source"`
+	Stored     string `json:"stored,omitempty"`
+	Stale      bool   `json:"stale,omitempty"`
+	RemoteHead string `json:"remote_head,omitempty"`
+	Error      string `json:"error,omitempty"`
+}
+
+type defaultBranchOutputJSON struct {
+	SchemaVersion int                 `json:"schema_version"`
+	Repos         []defaultBranchJSON `json:"repos"`
+	Attention     []string            `json:"attention"`
+}
+
+type repoDefaultBranchResult struct {
+	opResult
+	repoPath   string
+	branch     string
+	source     git.DefaultBranchSource
+	stored     string
+	stale      bool
+	remoteHead string
+	errText    string
 }
 
 // RunRepoDefaultBranch resolves the default branch of the named repos (or all
@@ -473,13 +505,16 @@ type RepoDefaultBranchOptions struct {
 // or Clear it updates the clone's git config first; Refresh ignores the stored
 // value and detects again. Offline skips remote queries (ADR 0040).
 func RunRepoDefaultBranch(cfg *config.Config, runner git.Runner, args []string, opts RepoDefaultBranchOptions, out io.Writer) error {
+	if err := validateFormat(opts.Format); err != nil {
+		return err
+	}
 	paths, err := resolveRepoPaths(cfg, runner, args)
 	if err != nil {
 		return err
 	}
 
 	roots := cfg.DiscoveryRootDirs()
-	results := make([]opResult, len(paths))
+	results := make([]repoDefaultBranchResult, len(paths))
 	var g errgroup.Group
 	for i, p := range paths {
 		g.Go(func() error {
@@ -490,6 +525,37 @@ func RunRepoDefaultBranch(cfg *config.Config, runner git.Runner, args []string, 
 	}
 	_ = g.Wait() // goroutines always return nil; outcomes are written to results[i]
 
+	if formatIsJSON(opts.Format) {
+		doc := defaultBranchOutputJSON{
+			SchemaVersion: jsonSchemaVersion,
+			Repos:         []defaultBranchJSON{},
+			Attention:     []string{},
+		}
+		for _, r := range results {
+			j := defaultBranchJSON{
+				Name:       r.name,
+				Path:       r.repoPath,
+				Branch:     r.branch,
+				Source:     string(r.source),
+				Stored:     r.stored,
+				Stale:      r.stale,
+				RemoteHead: r.remoteHead,
+				Error:      r.errText,
+			}
+			if j.Source == "" {
+				j.Source = string(git.DefaultBranchUnknown)
+			}
+			doc.Repos = append(doc.Repos, j)
+			switch {
+			case r.errText != "":
+				doc.Attention = append(doc.Attention, fmt.Sprintf("%s: %s", r.name, r.errText))
+			case r.stale:
+				doc.Attention = append(doc.Attention, fmt.Sprintf("%s: origin/HEAD points to %s", r.name, r.remoteHead))
+			}
+		}
+		return writeJSON(out, doc)
+	}
+
 	tbl := ui.NewTableWriter(out)
 	for _, r := range results {
 		tbl.Row(r.name, r.render())
@@ -498,23 +564,38 @@ func RunRepoDefaultBranch(cfg *config.Config, runner git.Runner, args []string, 
 	return nil
 }
 
-func defaultBranchOne(repoPath string, runner git.Runner, opts RepoDefaultBranchOptions) opResult {
+func defaultBranchOne(repoPath string, runner git.Runner, opts RepoDefaultBranchOptions) repoDefaultBranchResult {
 	dry := trace.IsDry(runner)
 	if opts.Set != "" {
 		if dry {
-			return opResult{sym: ui.SymPlan, msg: fmt.Sprintf("would set default branch to %s", opts.Set)}
+			return repoDefaultBranchResult{
+				opResult: opResult{sym: ui.SymPlan, msg: fmt.Sprintf("would set default branch to %s", opts.Set)},
+				repoPath: repoPath, branch: opts.Set, source: git.DefaultBranchOverride,
+			}
 		}
 		if err := runner.ConfigSet(repoPath, git.DefaultBranchConfigKey, opts.Set); err != nil {
-			return opResult{sym: ui.SymFail, msg: fmt.Sprintf("set default branch: %v", err)}
+			return repoDefaultBranchResult{
+				opResult: opResult{sym: ui.SymFail, msg: fmt.Sprintf("set default branch: %v", err)},
+				repoPath: repoPath, errText: err.Error(),
+			}
 		}
-		return opResult{sym: ui.SymOK, msg: fmt.Sprintf("%s (override)", opts.Set)}
+		return repoDefaultBranchResult{
+			opResult: opResult{sym: ui.SymOK, msg: fmt.Sprintf("%s (override)", opts.Set)},
+			repoPath: repoPath, branch: opts.Set, source: git.DefaultBranchOverride,
+		}
 	}
 	if opts.Clear {
 		if dry {
-			return opResult{sym: ui.SymPlan, msg: "would clear the stored default branch and re-detect"}
+			return repoDefaultBranchResult{
+				opResult: opResult{sym: ui.SymPlan, msg: "would clear the stored default branch and re-detect"},
+				repoPath: repoPath,
+			}
 		}
 		if err := runner.ConfigUnset(repoPath, git.DefaultBranchConfigKey); err != nil {
-			return opResult{sym: ui.SymFail, msg: fmt.Sprintf("clear default branch: %v", err)}
+			return repoDefaultBranchResult{
+				opResult: opResult{sym: ui.SymFail, msg: fmt.Sprintf("clear default branch: %v", err)},
+				repoPath: repoPath, errText: err.Error(),
+			}
 		}
 		// Fall through to re-detect.
 	}
@@ -524,20 +605,28 @@ func defaultBranchOne(repoPath string, runner git.Runner, opts RepoDefaultBranch
 		Offline: opts.Offline,
 	})
 	if err != nil {
-		return opResult{sym: ui.SymFail, msg: fmt.Sprintf("unknown — %v", err)}
+		return repoDefaultBranchResult{
+			opResult: opResult{sym: ui.SymFail, msg: fmt.Sprintf("unknown — %v", err)},
+			repoPath: repoPath, source: git.DefaultBranchUnknown, errText: err.Error(),
+		}
 	}
 
+	res := repoDefaultBranchResult{
+		repoPath: repoPath, branch: info.Branch, source: info.Source,
+		stored: info.Stored, stale: info.Stale, remoteHead: info.RemoteHead,
+	}
 	value := fmt.Sprintf("%s (%s)", info.Branch, info.Source)
 	switch {
 	case info.Stale:
-		return opResult{sym: ui.SymWarn, msg: fmt.Sprintf("%s — origin/HEAD points to %s; --refresh updates", value, info.RemoteHead)}
+		res.opResult = opResult{sym: ui.SymWarn, msg: fmt.Sprintf("%s — origin/HEAD points to %s; --refresh updates", value, info.RemoteHead)}
 	case info.Changed && info.Source == git.DefaultBranchRemote:
-		return opResult{sym: ui.SymOK, msg: fmt.Sprintf("%s, was %s", value, info.Stored)}
+		res.opResult = opResult{sym: ui.SymOK, msg: fmt.Sprintf("%s, was %s", value, info.Stored)}
 	case info.Changed && info.Source == git.DefaultBranchLocal:
-		return opResult{sym: ui.SymOK, msg: fmt.Sprintf("%s; stored %s left unchanged", value, info.Stored)}
+		res.opResult = opResult{sym: ui.SymOK, msg: fmt.Sprintf("%s; stored %s left unchanged", value, info.Stored)}
 	default:
-		return opResult{sym: ui.SymOK, msg: value}
+		res.opResult = opResult{sym: ui.SymOK, msg: value}
 	}
+	return res
 }
 
 // repoLabel returns a function that turns the directory git ran in into the
@@ -668,59 +757,158 @@ func resolveRepoPaths(cfg *config.Config, runner git.Runner, args []string) ([]s
 // and ahead/behind counts relative to origin. When long is true, the remote
 // URL and absolute path are appended in a muted style.
 func RunRepoStatus(cfg *config.Config, runner git.Runner, args []string, long bool, out io.Writer) error {
+	return RunRepoStatusFormat(cfg, runner, args, long, "table", out)
+}
+
+// repoStatusInfo is the shared data structure behind the repo status table and
+// its JSON view (ADR 0031 D3).
+type repoStatusInfo struct {
+	Name          string
+	Path          string
+	Status        git.RepoStatus
+	Err           error
+	DefaultBranch string
+	RemoteURL     string
+}
+
+// mainRepoStatusJSON is one main-clone row in the repo status and combined
+// status JSON documents.
+type mainRepoStatusJSON struct {
+	Name          string `json:"name"`
+	Path          string `json:"path"`
+	Branch        string `json:"branch"`
+	DefaultBranch string `json:"default_branch,omitempty"`
+	Clean         *bool  `json:"clean,omitempty"`
+	Modified      int    `json:"modified"`
+	Untracked     int    `json:"untracked"`
+	Ahead         int    `json:"ahead"`
+	Behind        int    `json:"behind"`
+	Upstream      string `json:"upstream,omitempty"`
+	RemoteURL     string `json:"remote_url,omitempty"`
+	Error         string `json:"error,omitempty"`
+}
+
+type repoStatusOutputJSON struct {
+	SchemaVersion int                  `json:"schema_version"`
+	Repos         []mainRepoStatusJSON `json:"repos"`
+	Attention     []string             `json:"attention"`
+}
+
+func (i repoStatusInfo) json() mainRepoStatusJSON {
+	j := mainRepoStatusJSON{
+		Name:          i.Name,
+		Path:          i.Path,
+		Branch:        i.Status.Branch,
+		DefaultBranch: i.DefaultBranch,
+		Ahead:         i.Status.Ahead,
+		Behind:        i.Status.Behind,
+		Upstream:      i.Status.Upstream,
+		RemoteURL:     i.RemoteURL,
+	}
+	if i.Err != nil {
+		j.Error = i.Err.Error()
+		return j
+	}
+	modified, untracked := classifyFiles(i.Status.Files)
+	clean := modified == 0 && untracked == 0
+	j.Clean = &clean
+	j.Modified, j.Untracked = modified, untracked
+	return j
+}
+
+func (i repoStatusInfo) attention() []string {
+	if i.Err != nil {
+		return []string{fmt.Sprintf("%s: status failed: %v", i.Name, i.Err)}
+	}
+	var out []string
+	modified, untracked := classifyFiles(i.Status.Files)
+	if modified+untracked > 0 {
+		out = append(out, fmt.Sprintf("%s: uncommitted changes", i.Name))
+	}
+	if i.DefaultBranch != "" && i.Status.Branch != i.DefaultBranch {
+		on := i.Status.Branch
+		if on == "" {
+			on = "detached HEAD"
+		}
+		out = append(out, fmt.Sprintf("%s: on branch %s, expected %s", i.Name, on, i.DefaultBranch))
+	}
+	return out
+}
+
+func (i repoStatusInfo) tableCols(long bool) []string {
+	if i.Err != nil {
+		return []string{ui.Fail.Render(ui.SymFail + " " + i.Err.Error())}
+	}
+	cols := []string{
+		branchCol(i.Status.Branch, i.DefaultBranch),
+		statusCol(i.Status.Files),
+		aheadBehindCol(i.Status.Ahead, i.Status.Behind, i.Status.Upstream != ""),
+	}
+	if long {
+		cols = append(cols, ui.Muted.Render(i.RemoteURL), ui.Muted.Render(i.Path))
+	}
+	return cols
+}
+
+// collectRepoStatuses gathers status for each repo in parallel.
+func collectRepoStatuses(cfg *config.Config, runner git.Runner, args []string, includeRemote bool) ([]repoStatusInfo, error) {
 	paths, err := resolveRepoPaths(cfg, runner, args)
 	if err != nil {
-		return err
+		return nil, err
 	}
-
 	roots := cfg.DiscoveryRootDirs()
-	type statusResult struct {
-		name string
-		cols []string
-	}
-	results := make([]statusResult, len(paths))
-
+	infos := make([]repoStatusInfo, len(paths))
 	var g errgroup.Group
 	for i, p := range paths {
 		g.Go(func() error {
-			name := repoName(roots, p)
-			results[i] = statusResult{name, repoStatusCols(p, runner, long)}
+			info := repoStatusInfo{Name: repoName(roots, p), Path: p}
+			st, err := runner.Status(p)
+			if err != nil {
+				info.Err = err
+				infos[i] = info
+				return nil
+			}
+			info.Status = st
+			info.DefaultBranch, _ = runner.DefaultBranch(p)
+			if includeRemote {
+				info.RemoteURL, _ = runner.RemoteURL(p, "origin")
+			}
+			infos[i] = info
 			return nil
 		})
 	}
-	_ = g.Wait() // goroutines always return nil; outcomes are written to results[i]
+	_ = g.Wait() // goroutines always return nil; outcomes are written to infos[i]
+	return infos, nil
+}
+
+// RunRepoStatusFormat prints repo status as a table or JSON document.
+func RunRepoStatusFormat(cfg *config.Config, runner git.Runner, args []string, long bool, format string, out io.Writer) error {
+	if err := validateFormat(format); err != nil {
+		return err
+	}
+	infos, err := collectRepoStatuses(cfg, runner, args, long || formatIsJSON(format))
+	if err != nil {
+		return err
+	}
+	if formatIsJSON(format) {
+		doc := repoStatusOutputJSON{
+			SchemaVersion: jsonSchemaVersion,
+			Repos:         []mainRepoStatusJSON{},
+			Attention:     []string{},
+		}
+		for _, info := range infos {
+			doc.Repos = append(doc.Repos, info.json())
+			doc.Attention = append(doc.Attention, info.attention()...)
+		}
+		return writeJSON(out, doc)
+	}
 
 	tbl := ui.NewTableWriter(out)
-	for _, r := range results {
-		tbl.Row(append([]string{r.name}, r.cols...)...)
+	for _, info := range infos {
+		tbl.Row(append([]string{info.Name}, info.tableCols(long)...)...)
 	}
 	tbl.Flush()
 	return nil
-}
-
-// repoStatusCols returns the branch, status, and ahead/behind columns for one
-// repo. When long is true, two additional muted columns are appended: the
-// remote URL (origin) and the absolute local path.
-func repoStatusCols(repoPath string, runner git.Runner, long bool) []string {
-	st, err := runner.Status(repoPath)
-	if err != nil {
-		return []string{ui.Fail.Render(ui.SymFail + " " + err.Error())}
-	}
-
-	defaultBranch, _ := runner.DefaultBranch(repoPath) // empty if no remote
-
-	cols := []string{
-		branchCol(st.Branch, defaultBranch),
-		statusCol(st.Files),
-		aheadBehindCol(st.Ahead, st.Behind, st.Upstream != ""),
-	}
-
-	if long {
-		remote, _ := runner.RemoteURL(repoPath, "origin")
-		cols = append(cols, ui.Muted.Render(remote), ui.Muted.Render(repoPath))
-	}
-
-	return cols
 }
 
 // branchCol renders the branch name. Detached HEAD is yellow (unexpected git

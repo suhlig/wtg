@@ -103,6 +103,7 @@ current directory.
 
 | Flag | Alias | Default | Description |
 |------|-------|---------|-------------|
+| `--format` |  | `table` | output format: table or json |
 | `--long` | `-l` |  | also show remote URL and local path |
 
 ### `wtg repo fetch`
@@ -159,6 +160,7 @@ points elsewhere is reported, never overwritten automatically.
 | Flag | Alias | Default | Description |
 |------|-------|---------|-------------|
 | `--clear` |  |  | remove the stored value and re-detect |
+| `--format` |  | `table` | output format: table or json |
 | `--offline` |  |  | do not query the remote; use the cached origin/HEAD and local branches only |
 | `--refresh` |  |  | re-detect instead of using the stored value |
 | `--set` |  |  | override this clone's default branch (git config wtg.defaultBranch) |
@@ -240,6 +242,7 @@ directory.
 
 | Flag | Alias | Default | Description |
 |------|-------|---------|-------------|
+| `--format` |  | `table` | output format: table or json |
 | `--long` | `-l` |  | show individual modified files per repo |
 
 ## `wtg new`
@@ -511,6 +514,7 @@ The workspace argument is optional when run from inside a workspace.
 | `--delete` |  |  | delete the workspace once every repo landed (branches are kept) |
 | `--delete-remote-branch` |  |  | after a merge-landing, delete origin/&lt;branch&gt; (merge strategy only) |
 | `--draft` |  |  | create pull requests as drafts (pr strategy only) |
+| `--format` |  | `table` | output format: table or json |
 | `--no-link` |  |  | skip linking sibling pull requests |
 | `--strategy` |  |  | override land strategy for all repos ("merge" or "pr") |
 
@@ -519,11 +523,17 @@ The workspace argument is optional when run from inside a workspace.
 **print the root path of a workspace**
 
 ```sh
-wtg path <workspace>
+wtg path [flags] <workspace>
 ```
 
 Prints the absolute root path of a workspace to stdout. This backs the
 wcd shell helper, which uses it to cd into a workspace by name.
+
+### Flags
+
+| Flag | Alias | Default | Description |
+|------|-------|---------|-------------|
+| `--format` |  | `table` | output format: table or json |
 
 ## `wtg state`
 

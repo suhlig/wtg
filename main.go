@@ -146,8 +146,12 @@ func main() {
 				// D3/D4/D5 (ADR 0021): the heading comes first, so the plan
 				// below is not mistaken for something that happened.
 				if subcmd != "" {
-					_, _ = fmt.Fprintln(os.Stdout, "DRY RUN — nothing was changed; the plan is based on the last fetch")
-					_, _ = fmt.Fprintln(os.Stdout)
+					w := os.Stdout
+					if cmd.RequestedJSON(c.Args().Slice()) {
+						w = os.Stderr // ADR 0031 D5: stdout is only the JSON document
+					}
+					_, _ = fmt.Fprintln(w, "DRY RUN — nothing was changed; the plan is based on the last fetch")
+					_, _ = fmt.Fprintln(w)
 				}
 			}
 			return ctx, nil
@@ -160,7 +164,13 @@ func main() {
 			summary := c.Bool("summary")
 			if dryRun {
 				// D5 (ADR 0021): the plan goes to stdout, after the result rows.
-				rec.Print(os.Stdout, "Would run")
+				// ADR 0031 D5: with --format=json stdout is only the document, so
+				// the plan moves to stderr.
+				w := os.Stdout
+				if cmd.RequestedJSON(c.Args().Slice()) {
+					w = os.Stderr
+				}
+				rec.Print(w, "Would run")
 			} else if summary {
 				// ADR 0020 D5: output to stderr after the run.
 				rec.Print(os.Stderr, "Commands run")

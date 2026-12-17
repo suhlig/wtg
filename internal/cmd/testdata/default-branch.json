@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "repos": [
+    {
+      "name": "api",
+      "path": "$ROOT/api",
+      "branch": "develop",
+      "source": "override",
+      "stored": "develop",
+      "stale": true,
+      "remote_head": "main"
+    }
+  ],
+  "attention": [
+    "api: origin/HEAD points to main"
+  ]
+}
