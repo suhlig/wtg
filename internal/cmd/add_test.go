@@ -283,7 +283,7 @@ func TestRunSpaceAdd_RollbackRestoresGoWork(t *testing.T) {
 
 	// Make the state file read-only so state.Save (WriteFile) fails while
 	// state.Load (ReadFile) still works.
-	stateFile := filepath.Join(state.DataDir(), "feat.yaml")
+	stateFile := state.LocalStatePath(spacePath)
 	if err := os.Chmod(stateFile, 0o444); err != nil {
 		t.Fatalf("chmod stateFile: %v", err)
 	}

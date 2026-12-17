@@ -96,6 +96,7 @@ type SpaceRemoveArgs struct {
 // Removing a repo that is currently a symlink leaves it absent (the user
 // explicitly opted out for this space).
 func RunSpaceRemove(ctx context.Context, cfg *config.Config, runner git.Runner, gh remote.Runner, args SpaceRemoveArgs, in io.Reader, out io.Writer, fsys ...trace.FS) error {
+	state.SetSpacesRoot(cfg.Spaces.RootDir)
 	var f trace.FS = trace.NewOsFS(nil)
 	if len(fsys) > 0 && fsys[0] != nil {
 		f = fsys[0]
@@ -103,6 +104,9 @@ func RunSpaceRemove(ctx context.Context, cfg *config.Config, runner git.Runner, 
 	sp, err := state.Load(args.Name)
 	if err != nil {
 		return fmt.Errorf("load space %q: %w", args.Name, err)
+	}
+	if sp.IsLegacy() {
+		return fmt.Errorf("space %q uses legacy state; run `wtg state migrate` first", args.Name)
 	}
 
 	// Index existing repos by name for fast lookup. Names are matched against

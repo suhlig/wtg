@@ -525,3 +525,63 @@ wtg path <workspace>
 Prints the absolute root path of a workspace to stdout. This backs the
 wcd shell helper, which uses it to cd into a workspace by name.
 
+## `wtg state`
+
+**inspect and manage workspace state**
+
+```sh
+wtg state
+```
+
+Workspace state lives with the workspace in &lt;workspace&gt;/.wtg/state.yaml.
+A regenerable cache index at $XDG_STATE_HOME/wtg/index.yaml remembers where
+workspaces are, including ones whose directory was removed outside wtg.
+
+### Subcommands
+
+### `wtg state show`
+
+**show a workspace's state record**
+
+```sh
+wtg state show [<workspace>]
+```
+
+Prints the state record for a workspace and where it was loaded from.
+Without an argument it uses the workspace containing the current directory.
+
+### `wtg state migrate`
+
+**move legacy XDG workspace state into each workspace**
+
+```sh
+wtg state migrate
+```
+
+Copies every legacy $XDG_DATA_HOME/wtg/spaces/&lt;name&gt;.yaml file into
+&lt;workspace&gt;/.wtg/state.yaml and updates the index. Legacy files are left in
+place for one release. A workspace whose directory is missing keeps its
+legacy file and is reported.
+
+### `wtg state reindex`
+
+**rebuild the workspace cache index from spaces.root_dir**
+
+```sh
+wtg state reindex
+```
+
+Scans spaces.root_dir at depth 1 for .wtg/state.yaml and rewrites
+$XDG_STATE_HOME/wtg/index.yaml. Reports duplicate workspace names.
+
+### `wtg state forget`
+
+**drop a hand-deleted workspace from the index**
+
+```sh
+wtg state forget <workspace>
+```
+
+Removes a workspace's entry from the cache index without touching
+its files. Use it after removing a workspace directory outside wtg.
+

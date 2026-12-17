@@ -81,7 +81,7 @@ Everything else is a **hard error** that `--force` does not override, with a mes
 
 ### Provenance
 
-Each successful archive appends a record to `~/.local/share/wtg/archived.yaml` (i.e. `$XDG_DATA_HOME/wtg/archived.yaml`), alongside the space state. Keeping it in XDG data rather than inside the archive tree keeps cold storage clean and lets `unarchive` restore a clone to its **exact** origin even when discovery uses multiple roots.
+Each successful archive appends a record to `~/.local/share/wtg/archived.yaml` (i.e. `$XDG_DATA_HOME/wtg/archived.yaml`). Keeping it in XDG data rather than inside the archive tree keeps cold storage clean and lets `unarchive` restore a clone to its **exact** origin even when discovery uses multiple roots.
 
 ```yaml
 version: 1

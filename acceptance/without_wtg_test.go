@@ -36,7 +36,9 @@ var _ = Describe("Carrying on without wtg", Ordered, func() {
 		sb.RunHidden("git", "-C", worktree, "add", "api.go")
 		sb.RunHidden("git", "-C", worktree, "commit", "-m", "implement Hello")
 
-		// wtg's state is lost.
+		// wtg's state is lost: the workspace's .wtg record and the XDG index.
+		Expect(os.RemoveAll(filepath.Join(sb.SpacesDir, "my-feature", ".wtg"))).To(Succeed())
+		Expect(os.RemoveAll(sb.StateDir)).To(Succeed())
 		Expect(os.RemoveAll(sb.DataDir)).To(Succeed())
 	})
 

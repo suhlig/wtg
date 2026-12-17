@@ -133,6 +133,7 @@ type SpaceNewArgs struct {
 // worktrees on the branch (ADR 0024); every ref is resolved before anything is
 // created.
 func RunSpaceNew(cfg *config.Config, runner git.Runner, args SpaceNewArgs, out io.Writer, fsys ...trace.FS) error {
+	state.SetSpacesRoot(cfg.Spaces.RootDir)
 	var f trace.FS = trace.NewOsFS(nil)
 	if len(fsys) > 0 && fsys[0] != nil {
 		f = fsys[0]

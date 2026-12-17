@@ -25,10 +25,12 @@ func spaceCreateCfg(root, spacesRoot string) *config.Config {
 	}
 }
 
-// isolateState redirects XDG_DATA_HOME to a temp dir for the duration of the test.
+// isolateState redirects XDG data/state to temp dirs for the duration of the test.
 func isolateState(t *testing.T) {
 	t.Helper()
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	state.SetSpacesRoot("")
 }
 
 // createRunner returns a testRunner that accepts any branch create without conflict.
@@ -728,13 +730,12 @@ func TestRunSpaceNew_GoWorkRemovedOnRollback(t *testing.T) {
 
 	cfg := spaceCreateCfg(root, spacesRoot)
 
-	// Make state.Save fail by pointing XDG_DATA_HOME at a regular file so
-	// os.MkdirAll cannot create the state directory beneath it.
-	blockFile := filepath.Join(t.TempDir(), "block")
+	// Make the state save fail by placing a regular file where the workspace
+	// directory must be created.
+	blockFile := filepath.Join(spacesRoot, "feat")
 	if err := os.WriteFile(blockFile, nil, 0o644); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
-	t.Setenv("XDG_DATA_HOME", blockFile)
 
 	var out bytes.Buffer
 	err := RunSpaceNew(cfg, createRunner(), SpaceNewArgs{Name: "feat"}, &out)
@@ -937,11 +938,10 @@ func TestRunSpaceNew_AlwaysRepos_RollbackRemovesSymlink(t *testing.T) {
 	cfg := alwaysCfg(root, spacesRoot, []string{"docs"})
 
 	// Make the state save fail so the saga rolls back.
-	blockFile := filepath.Join(t.TempDir(), "block")
+	blockFile := filepath.Join(spacesRoot, "feat")
 	if err := os.WriteFile(blockFile, nil, 0o644); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
-	t.Setenv("XDG_DATA_HOME", blockFile)
 
 	var out bytes.Buffer
 	err := RunSpaceNew(cfg, createRunner(), SpaceNewArgs{Name: "feat", Repos: []string{"api"}}, &out)

@@ -81,6 +81,7 @@ func buildApp() *cli.Command {
 			cmd.RebaseCommand(nil),
 			cmd.LandCommand(nil, nil),
 			cmd.PathCommand(),
+			cmd.StateCommand(),
 		},
 	}
 }

@@ -198,6 +198,7 @@ func TestCompleteArchivedRepos_NeverOffersDot(t *testing.T) {
 	// `repo unarchive .` is rejected: an archived clone is not in discovery
 	// (ADR 0025 D1).
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
 
 	got := runCompletion(t, completionConfig(t, t.TempDir()), completeArchivedRepos)
 

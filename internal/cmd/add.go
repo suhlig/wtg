@@ -119,6 +119,7 @@ type SpaceAddArgs struct {
 // instead of a branch worktree (ADR 0024). Adding a repo that is already a
 // read-only member without --read-only promotes it.
 func RunSpaceAdd(cfg *config.Config, runner git.Runner, args SpaceAddArgs, out io.Writer, fsys ...trace.FS) error {
+	state.SetSpacesRoot(cfg.Spaces.RootDir)
 	var f trace.FS = trace.NewOsFS(nil)
 	if len(fsys) > 0 && fsys[0] != nil {
 		f = fsys[0]
@@ -134,6 +135,9 @@ func RunSpaceAdd(cfg *config.Config, runner git.Runner, args SpaceAddArgs, out i
 	sp, err := state.Load(args.Name)
 	if err != nil {
 		return fmt.Errorf("load space %q: %w", args.Name, err)
+	}
+	if sp.IsLegacy() {
+		return fmt.Errorf("space %q uses legacy state; run `wtg state migrate` first", args.Name)
 	}
 
 	// Partition requested repos into: upgrade from symlink, promote from

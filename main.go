@@ -15,6 +15,7 @@ import (
 	"github.com/suhlig/wtg/internal/config"
 	"github.com/suhlig/wtg/internal/git"
 	"github.com/suhlig/wtg/internal/remote"
+	"github.com/suhlig/wtg/internal/state"
 	"github.com/suhlig/wtg/internal/trace"
 	"github.com/suhlig/wtg/internal/ui"
 )
@@ -38,6 +39,7 @@ var dryRunCommands = map[string]bool{
 	"exec":   true,
 	"push":   true,
 	"rebase": true,
+	"state":  true,
 	"repo":   true,
 	"config": true,
 }
@@ -124,6 +126,7 @@ func main() {
 			if cfg, err := config.Load(c.String("config")); err == nil {
 				gitRunner.SetNetworkTimeout(cfg.Git.NetworkTimeout)
 				ghRunner.SetTimeout(cfg.Git.NetworkTimeout)
+				state.SetSpacesRoot(cfg.Spaces.RootDir)
 			}
 			if c.Bool("dry-run") {
 				// D1 (ADR 0021): refuse commands that have not been converted yet.
@@ -132,7 +135,7 @@ func main() {
 					rejected = true
 					return ctx, fmt.Errorf(
 						"--dry-run is not yet supported for %q\n\n"+
-							"Supported commands: land, status, path, new, delete, add, remove, exec, push, rebase, repo, config\n\n"+
+							"Supported commands: land, status, path, new, delete, add, remove, exec, push, rebase, repo, config, state\n\n"+
 							"Run without --dry-run, or check the progress in docs/adr/0021-dry-run.md",
 						subcmd,
 					)
@@ -177,6 +180,7 @@ func main() {
 			cmd.RebaseCommand(gitRunner),
 			cmd.LandCommand(gitRunner, ghRunner, fs),
 			cmd.PathCommand(),
+			cmd.StateCommand(fs),
 		},
 	}
 

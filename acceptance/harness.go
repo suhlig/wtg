@@ -38,6 +38,7 @@ type Sandbox struct {
 	HomeDir         string
 	ConfigDir       string
 	DataDir         string
+	StateDir        string
 	GitConfigGlobal string
 	DiscoveryDir    string
 	SpacesDir       string
@@ -82,6 +83,7 @@ func NewSandbox(scenarioID, title, desc, wtgBin, fakeGHBin string) *Sandbox {
 	homeDir := filepath.Join(tmpDir, "home")
 	configDir := filepath.Join(homeDir, ".config", "wtg")
 	dataDir := filepath.Join(homeDir, ".local", "share", "wtg")
+	stateDir := filepath.Join(homeDir, ".local", "state", "wtg")
 	discoveryDir := filepath.Join(homeDir, "repos")
 	spacesDir := filepath.Join(homeDir, "spaces")
 	archiveDir := filepath.Join(homeDir, "repos-archived")
@@ -91,6 +93,7 @@ func NewSandbox(scenarioID, title, desc, wtgBin, fakeGHBin string) *Sandbox {
 
 	Expect(os.MkdirAll(configDir, 0755)).To(Succeed())
 	Expect(os.MkdirAll(dataDir, 0755)).To(Succeed())
+	Expect(os.MkdirAll(stateDir, 0755)).To(Succeed())
 	Expect(os.MkdirAll(discoveryDir, 0755)).To(Succeed())
 	Expect(os.MkdirAll(spacesDir, 0755)).To(Succeed())
 	Expect(os.MkdirAll(archiveDir, 0755)).To(Succeed())
@@ -126,6 +129,7 @@ func NewSandbox(scenarioID, title, desc, wtgBin, fakeGHBin string) *Sandbox {
 		HomeDir:         homeDir,
 		ConfigDir:       configDir,
 		DataDir:         dataDir,
+		StateDir:        stateDir,
 		GitConfigGlobal: gitConfigGlobal,
 		DiscoveryDir:    discoveryDir,
 		SpacesDir:       spacesDir,
@@ -155,6 +159,7 @@ func (s *Sandbox) Env() []string {
 		"HOME=" + s.HomeDir,
 		"XDG_CONFIG_HOME=" + filepath.Join(s.HomeDir, ".config"),
 		"XDG_DATA_HOME=" + filepath.Join(s.HomeDir, ".local", "share"),
+		"XDG_STATE_HOME=" + filepath.Join(s.HomeDir, ".local", "state"),
 		"GIT_CONFIG_GLOBAL=" + s.GitConfigGlobal,
 		"GIT_CONFIG_NOSYSTEM=1",
 		"GIT_AUTHOR_NAME=" + PinnedAuthorName,

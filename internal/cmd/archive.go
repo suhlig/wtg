@@ -114,6 +114,7 @@ type archiveTarget struct {
 // an auth pre-flight and as part of the same saga, so a failure rolls the local
 // moves back. See docs/adr/0013-repo-archive.md.
 func RunRepoArchive(cfg *config.Config, runner git.Runner, args RepoArchiveArgs, out io.Writer, fsys ...trace.FS) error {
+	state.SetSpacesRoot(cfg.Spaces.RootDir)
 	var f trace.FS = trace.NewOsFS(nil)
 	if len(fsys) > 0 && fsys[0] != nil {
 		f = fsys[0]

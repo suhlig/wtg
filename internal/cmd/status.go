@@ -45,12 +45,16 @@ directory.`,
 			names := cmd.Args().Slice()
 			detailed := cmd.Bool("long")
 			if len(names) > 0 {
+				if cfg, err := config.Load(cmd.Root().String("config")); err == nil {
+					state.SetSpacesRoot(cfg.Spaces.RootDir)
+				}
 				return RunSpaceStatus(runner, names, detailed, os.Stdout)
 			}
 			cfg, err := config.Load(cmd.Root().String("config"))
 			if err != nil {
 				return err
 			}
+			state.SetSpacesRoot(cfg.Spaces.RootDir)
 			_, _ = fmt.Fprintf(os.Stdout, "%s\n", ui.SectionHeader("REPOS"))
 			if err := RunRepoStatus(cfg, runner, nil, false, os.Stdout); err != nil {
 				return err
@@ -68,9 +72,18 @@ directory.`,
 // --detailed flag adds individual modified-file listings under each repo row.
 func RunSpaceStatus(runner git.Runner, names []string, detailed bool, out io.Writer) error {
 	if len(names) == 0 {
-		spaces, err := state.List()
+		entries, err := state.ListEntries()
 		if err != nil {
 			return fmt.Errorf("list spaces: %w", err)
+		}
+		var spaces []*state.Space
+		var missing []state.Entry
+		for _, e := range entries {
+			if e.Space != nil {
+				spaces = append(spaces, e.Space)
+			} else {
+				missing = append(missing, e)
+			}
 		}
 		sort.Slice(spaces, func(i, j int) bool { return spaces[i].Name < spaces[j].Name })
 
@@ -91,6 +104,10 @@ func RunSpaceStatus(runner git.Runner, names []string, detailed bool, out io.Wri
 			if err := printSpaceDetail(runner, sp, detailed, out); err != nil {
 				return err
 			}
+		}
+		for _, e := range missing {
+			_, _ = fmt.Fprintf(out, "%s %s  %s  %s\n",
+				ui.Warn.Render(ui.SymWarn), e.Name, ui.Muted.Render(e.Path), e.Missing)
 		}
 		return nil
 	}

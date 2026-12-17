@@ -105,6 +105,7 @@ type SpaceDeleteArgs struct {
 // gh may be nil: it is only consulted to recognise a branch whose pull request
 // was merged (ADR 0019 D12).
 func RunSpaceDelete(ctx context.Context, cfg *config.Config, runner git.Runner, gh remote.Runner, args SpaceDeleteArgs, in io.Reader, out io.Writer, fsys ...trace.FS) error {
+	state.SetSpacesRoot(cfg.Spaces.RootDir)
 	var f trace.FS = trace.NewOsFS(nil)
 	if len(fsys) > 0 && fsys[0] != nil {
 		f = fsys[0]
@@ -112,6 +113,10 @@ func RunSpaceDelete(ctx context.Context, cfg *config.Config, runner git.Runner, 
 	sp, err := state.Load(args.Name)
 	if err != nil {
 		return fmt.Errorf("load space %q: %w", args.Name, err)
+	}
+	if sp.IsLegacy() {
+		_, _ = fmt.Fprintf(out, "  %s space %q uses legacy state; run `wtg state migrate` to move it into the workspace\n",
+			ui.SymWarn, args.Name)
 	}
 
 	// Pre-flight: gather warnings about uncommitted or unpushed work in
@@ -264,15 +269,18 @@ func RunSpaceDelete(ctx context.Context, cfg *config.Config, runner git.Runner, 
 		}
 	}
 
+	// Remove the workspace's own state file (and .wtg if empty) before the
+	// root, so the root can be removed cleanly (ADR 0045 D1).
+	if err := state.Delete(args.Name, f); err != nil {
+		return err
+	}
+
 	// Remove the space root directory. Only succeeds when empty; if the user
 	// placed other files there, report a warning so they can clean up manually.
 	if err := f.Remove(sp.Path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		_, _ = fmt.Fprintf(out, "  %s could not remove space directory %s: %v\n", ui.SymWarn, sp.Path, err)
 	}
 
-	if err := state.Delete(args.Name, f); err != nil {
-		return err
-	}
 	runSpaceScript(cfg, "delete", sp, repoNames(sp), out, f)
 	return nil
 }

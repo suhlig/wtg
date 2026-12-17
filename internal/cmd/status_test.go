@@ -3,6 +3,7 @@ package cmd
 import (
 	"bytes"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -175,7 +176,7 @@ func TestRunStatus_MultipleSpaces_SortedAndSeparated(t *testing.T) {
 func TestRunStatus_NoArg_OutsideSpace_ShowsAllSpaces(t *testing.T) {
 	isolateState(t)
 	// Use a path that does not contain the test's CWD.
-	makeSpace(t, "feat", "geoff/feat", "/nonexistent/path/feat", []string{"api"}, "/repos")
+	makeSpace(t, "feat", "geoff/feat", filepath.Join(t.TempDir(), "standalone"), []string{"api"}, "/repos")
 
 	r := &testRunner{statusFn: alwaysStatus(git.RepoStatus{Branch: "geoff/feat"})}
 	var out bytes.Buffer

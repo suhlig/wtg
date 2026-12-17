@@ -9,10 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `wtg state` command group: `show`, `migrate`, `reindex`, and `forget` to inspect a workspace's state record, move legacy XDG state files into their workspaces, rebuild the cache index, and drop hand-deleted workspaces from it (ADR 0045)
 - `wtg repo default-branch [<repo>...]` prints each repo's default branch and its source (`override`, `remote`, or `local`); `--set <branch>` stores an override in the clone's `git config --local wtg.defaultBranch`, `--clear` removes it and re-detects, `--refresh` re-detects, and `--offline` skips remote queries. A stored value that disagrees with `origin/HEAD` is reported, never overwritten (ADR 0040)
 
 ### Changed
 
+- Workspace state now lives with the workspace in `<workspace>/.wtg/state.yaml` (schema version 1); `$XDG_STATE_HOME/wtg/index.yaml` is a regenerable cache, and legacy `$XDG_DATA_HOME/wtg/spaces` files remain a read-only fallback for one release. `wtg status` reports indexed workspaces whose directory or state file is missing, `wtg delete` removes `.wtg` with the workspace, and `add`/`remove` refuse legacy-only workspaces with a `wtg state migrate` hint (ADR 0045)
 - Default-branch resolution now goes through one resolver that prefers the clone's `wtg.defaultBranch` git config, reads or repairs `origin/HEAD`, asks the remote with `ls-remote`, and only then infers locally from a single branch, `init.defaultBranch`, or `main`/`master`/`develop`/`trunk`; remote results are cached in git config and local guesses are not (ADR 0040)
 - The documentation site is built with Hugo instead of Zola, pinned as a Go tool in `go.mod`, so building it needs Go and nothing else. `make serve` now serves on http://127.0.0.1:1313 (ADR 0028)
 - Building wtg now requires Go 1.27.4 (Hugo's requirement); the `wtg` binary itself does not contain Hugo (ADR 0028)
