@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.12.0] - 2026-12-17
+
 ### Added
 
 - `wtg prune` removes workspaces whose branches are already integrated into their base branch, after local checks for tip equality, ancestry, an empty diff, an identical tree, a clean simulated merge, or a matching patch-id; uncommitted changes, unpushed commits, changed secrets, and branches younger than `--min-age` keep a workspace with a non-zero exit. `--delete-branch` also deletes the branch, and `--check-pr`/`--offline` add a merged-PR fallback from `gh` when local checks cannot prove integration (ADR 0034)
@@ -214,7 +216,8 @@ Initial public release.
 - XDG Base Directory-compliant config (`$XDG_CONFIG_HOME/wtg/config.yaml`) and state (`$XDG_DATA_HOME/wtg/spaces/`)
 - `--config` flag and `WTG_CONFIG` environment variable for config file override
 
-[Unreleased]: https://github.com/suhlig/wtg/compare/v1.11.0...HEAD
+[Unreleased]: https://github.com/suhlig/wtg/compare/v1.12.0...HEAD
+[1.12.0]: https://github.com/suhlig/wtg/compare/v1.11.0...v1.12.0
 [1.11.0]: https://github.com/suhlig/wtg/compare/v1.10.0...v1.11.0
 [1.10.0]: https://github.com/suhlig/wtg/compare/v1.9.0...v1.10.0
 [1.9.0]: https://github.com/suhlig/wtg/compare/v1.8.0...v1.9.0
