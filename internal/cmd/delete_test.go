@@ -283,7 +283,10 @@ func TestRunSpaceDelete_ChangedSecret_KeepsRepoAndFails(t *testing.T) {
 
 	var removed []string
 	r := deleteRunner(cleanStatus)
-	r.worktreeRemoveFn = func(_, wt string, _ bool) error { removed = append(removed, filepath.Base(wt)); return nil }
+	r.worktreeRemoveFn = func(_, wt string, _ bool) error {
+		removed = append(removed, filepath.Base(wt))
+		return os.RemoveAll(wt)
+	}
 	cfg := &config.Config{Always: config.AlwaysConfig{Secrets: []string{".env.local"}}}
 
 	var out bytes.Buffer

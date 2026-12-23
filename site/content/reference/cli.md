@@ -309,8 +309,14 @@ A repo whose always.secrets copy differs from the main clone (or whose source
 no longer exists) is kept, with its branch, and delete exits non-zero; resolve
 the difference and run delete again.
 
-The workspace root directory is removed if it is empty after worktrees are
-cleaned up.
+The workspace root directory is removed after worktrees are cleaned up.
+
+Before removing worktrees, delete reports any local branch that is neither integrated into its effective base nor on a remote, keeps and records those branches in $XDG_STATE_HOME/wtg/kept-branches.yaml unless --no-record is given, and opens an interactive keep/record prompt (--yes accepts it; without --yes and without a terminal delete refuses). An explicit -D override names the branches it will force-delete before confirmation.
+
+Anything in the workspace root that wtg did not create is a leftover entry.
+On a terminal, delete lists leftovers and asks before removing them; without a
+terminal it refuses and exits non-zero unless --delete-leftovers is passed.
+--yes does not imply --delete-leftovers.
 
 The workspace argument is optional when the current directory is inside a
 known workspace — it will be inferred automatically. Pass "." to name the
@@ -321,7 +327,10 @@ workspace containing the current directory.
 | Flag | Alias | Default | Description |
 |------|-------|---------|-------------|
 | `--delete-branch` | `-d` |  | delete branch if fully merged into upstream |
+| `--delete-leftovers` |  |  | delete leftover entries in the workspace root without asking (never implied by --yes) |
 | `--force-delete-branch` | `-D` |  | force-delete branch regardless of merge state |
+| `--format` |  | `table` | output format: table or json |
+| `--no-record` |  |  | do not record kept branches in the user-local ledger |
 | `--yes` | `-y` |  | answer the confirmation prompt with yes (required when stdin is not a terminal) |
 
 ## `wtg add`
@@ -504,6 +513,8 @@ listing the other PRs in the workspace (use --no-link to suppress).
 --delete runs wtg delete on the workspace when nothing needs attention,
 leaving every branch in place. --delete-remote-branch removes origin/&lt;branch&gt;
 after a merge-landing, where the commits are on the base branch already.
+--delete-leftovers applies to that delete and requires --delete; it consents
+to removing leftover entries in the workspace root.
 
 The workspace argument is optional when run from inside a workspace.
 
@@ -512,6 +523,7 @@ The workspace argument is optional when run from inside a workspace.
 | Flag | Alias | Default | Description |
 |------|-------|---------|-------------|
 | `--delete` |  |  | delete the workspace once every repo landed (branches are kept) |
+| `--delete-leftovers` |  |  | with --delete, delete leftover entries in the workspace root without asking (never implied by --yes) |
 | `--delete-remote-branch` |  |  | after a merge-landing, delete origin/&lt;branch&gt; (merge strategy only) |
 | `--draft` |  |  | create pull requests as drafts (pr strategy only) |
 | `--format` |  | `table` | output format: table or json |
@@ -537,14 +549,25 @@ branches are kept unless --delete-branch is given (--no-delete-branch is the
 default). --offline forbids all network checks; --yes answers the same
 confirmation prompts delete would ask.
 
+Before removing anything, prune reports each candidate workspace's local
+branches that are neither integrated into their effective base nor on a
+remote, records the branches it keeps in the kept-branch ledger (suppressed
+by --no-record), and lists leftover entries in each workspace root. On a
+terminal it asks once for the whole batch; without one, a workspace with
+leftovers needs --delete-leftovers and a workspace with kept branches needs
+--yes, otherwise it is kept with a warning and a non-zero exit.
+
 ### Flags
 
 | Flag | Alias | Default | Description |
 |------|-------|---------|-------------|
 | `--check-pr` |  |  | ask gh for a merged pull request when local integration checks are inconclusive |
 | `--delete-branch` |  |  | also delete each workspace branch (like delete -d) |
+| `--delete-leftovers` |  |  | delete leftover entries in pruned workspace roots without asking (never implied by --yes) |
+| `--format` |  | `table` | output format: table or json |
 | `--min-age` |  | `24h0m0s` | skip workspaces created more recently than this (0 disables) |
 | `--no-delete-branch` |  |  | keep workspace branches (the default) |
+| `--no-record` |  |  | do not record kept branches in the user-local ledger |
 | `--offline` |  |  | do not query the remote (no gh calls) |
 | `--yes` | `-y` |  | answer confirmation prompts with yes (required when stdin is not a terminal) |
 
@@ -624,4 +647,49 @@ wtg state forget <workspace>
 
 Removes a workspace's entry from the cache index without touching
 its files. Use it after removing a workspace directory outside wtg.
+
+## `wtg kept`
+
+**review and manage kept branches not integrated into their base**
+
+```sh
+wtg kept
+```
+
+Branches that remain after a workspace removal and are neither integrated
+into their effective base nor on any remote are recorded in a user-local
+ledger at $XDG_STATE_HOME/wtg/kept-branches.yaml (default
+~/.local/state/wtg/kept-branches.yaml). The ledger is a reminder only; the
+branches themselves stay in git.
+
+### Subcommands
+
+### `wtg kept list`
+
+**list kept branches, clearing entries that are now resolved**
+
+```sh
+wtg kept list [flags]
+```
+
+Shows active kept branches with repository, branch, tip, age, last state,
+and workspace, and reconciles the ledger: entries whose branch is gone,
+integrated into its base, or pushed to a remote are cleared.
+
+#### Flags
+
+| Flag | Alias | Default | Description |
+|------|-------|---------|-------------|
+| `--format` |  | `table` | output format: table or json |
+
+### `wtg kept forget`
+
+**remove an entry from the kept-branch ledger**
+
+```sh
+wtg kept forget <repo> <branch>
+```
+
+Removes an entry matching &lt;repo&gt; (path, short name, or base name) and
+&lt;branch&gt; from the ledger without touching the branch.
 

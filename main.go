@@ -43,6 +43,7 @@ var dryRunCommands = map[string]bool{
 	"state":  true,
 	"repo":   true,
 	"config": true,
+	"kept":   true,
 }
 
 // interruptGrace is how long wtg gives git to clean up after Ctrl-C.
@@ -136,7 +137,7 @@ func main() {
 					rejected = true
 					return ctx, fmt.Errorf(
 						"--dry-run is not yet supported for %q\n\n"+
-							"Supported commands: land, status, path, new, delete, add, remove, exec, push, rebase, prune, repo, config, state\n\n"+
+							"Supported commands: land, status, path, new, delete, add, remove, exec, push, rebase, prune, repo, config, state, kept\n\n"+
 							"Run without --dry-run, or check the progress in docs/adr/0021-dry-run.md",
 						subcmd,
 					)
@@ -181,7 +182,7 @@ func main() {
 		Commands: []*cli.Command{
 			cmd.ConfigCommand(fs),
 			cmd.RepoCommand(gitRunner, ghRunner, fs),
-			cmd.StatusCommand(gitRunner),
+			cmd.StatusCommand(gitRunner, fs),
 			cmd.NewCommand(gitRunner, fs),
 			cmd.DeleteCommand(gitRunner, ghRunner, fs),
 			cmd.AddCommand(gitRunner, fs),
@@ -193,6 +194,7 @@ func main() {
 			cmd.PruneCommand(gitRunner, ghRunner, fs),
 			cmd.PathCommand(),
 			cmd.StateCommand(fs),
+			cmd.KeptCommand(gitRunner, fs),
 		},
 	}
 

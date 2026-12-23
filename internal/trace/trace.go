@@ -137,7 +137,7 @@ func Classify(args []string) bool {
 	}
 	verb := args[0]
 	switch verb {
-	case "rev-parse", "rev-list", "merge-base", "show", "for-each-ref", "diff", "diff-tree", "merge-tree", "patch-id":
+	case "rev-parse", "rev-list", "merge-base", "show", "log", "for-each-ref", "diff", "diff-tree", "merge-tree", "patch-id":
 		// all reads
 		return true
 	case "symbolic-ref":
@@ -283,6 +283,17 @@ func (f *OsFS) Symlink(target, link string) error {
 	err := os.Symlink(target, link)
 	f.record(fmt.Sprintf("(wtg) symlink %s -> %s", link, target), err, false)
 	return err
+}
+
+// Note records an informational decision line through the FS's recorder, so
+// --dry-run shows the decision in its plan and --summary shows it after a
+// real run (ADR 0046 D6).
+func Note(f FS, line string) {
+	osfs, ok := f.(*OsFS)
+	if !ok || osfs.rec == nil {
+		return
+	}
+	osfs.rec.Record("", "(wtg) "+line, 0, osfs.dryRun())
 }
 
 // IsDryRun reports whether f is in dry-run mode.

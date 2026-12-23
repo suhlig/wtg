@@ -83,6 +83,7 @@ func buildApp() *cli.Command {
 			cmd.PruneCommand(nil, nil),
 			cmd.PathCommand(),
 			cmd.StateCommand(),
+			cmd.KeptCommand(nil),
 		},
 	}
 }

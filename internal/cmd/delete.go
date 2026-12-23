@@ -46,8 +46,14 @@ A repo whose always.secrets copy differs from the main clone (or whose source
 no longer exists) is kept, with its branch, and delete exits non-zero; resolve
 the difference and run delete again.
 
-The workspace root directory is removed if it is empty after worktrees are
-cleaned up.
+The workspace root directory is removed after worktrees are cleaned up.
+
+Before removing worktrees, delete reports any local branch that is neither integrated into its effective base nor on a remote, keeps and records those branches in $XDG_STATE_HOME/wtg/kept-branches.yaml unless --no-record is given, and opens an interactive keep/record prompt (--yes accepts it; without --yes and without a terminal delete refuses). An explicit -D override names the branches it will force-delete before confirmation.
+
+Anything in the workspace root that wtg did not create is a leftover entry.
+On a terminal, delete lists leftovers and asks before removing them; without a
+terminal it refuses and exits non-zero unless --delete-leftovers is passed.
+--yes does not imply --delete-leftovers.
 
 The workspace argument is optional when the current directory is inside a
 known workspace — it will be inferred automatically. Pass "." to name the
@@ -69,6 +75,15 @@ workspace containing the current directory.`,
 				Aliases: []string{"y"},
 				Usage:   "answer the confirmation prompt with yes (required when stdin is not a terminal)",
 			},
+			&cli.BoolFlag{
+				Name:  "delete-leftovers",
+				Usage: "delete leftover entries in the workspace root without asking (never implied by --yes)",
+			},
+			&cli.BoolFlag{
+				Name:  "no-record",
+				Usage: "do not record kept branches in the user-local ledger",
+			},
+			outputFormatFlag(),
 		},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
 			spaceName, err := resolveSpaceArg(cmd.Args().First(), cmd.Args().Len() == 0)
@@ -80,11 +95,15 @@ workspace containing the current directory.`,
 				return err
 			}
 			return RunSpaceDelete(ctx, cfg, runner, gh, SpaceDeleteArgs{
-				Name:         spaceName,
-				DeleteBranch: cmd.Bool("delete-branch"),
-				ForceBranch:  cmd.Bool("force-delete-branch"),
-				Yes:          cmd.Bool("yes"),
-				NoTerminal:   !term.IsTerminal(int(os.Stdin.Fd())),
+				Name:            spaceName,
+				DeleteBranch:    cmd.Bool("delete-branch"),
+				ForceBranch:     cmd.Bool("force-delete-branch"),
+				Yes:             cmd.Bool("yes"),
+				NoTerminal:      !term.IsTerminal(int(os.Stdin.Fd())),
+				DeleteLeftovers: cmd.Bool("delete-leftovers"),
+				NoRecord:        cmd.Bool("no-record"),
+				Format:          cmd.String("format"),
+				Progress:        os.Stderr,
 			}, os.Stdin, os.Stdout, fsys...)
 		},
 	}
@@ -92,11 +111,20 @@ workspace containing the current directory.`,
 
 // SpaceDeleteArgs holds the parsed arguments for RunSpaceDelete.
 type SpaceDeleteArgs struct {
-	Name         string
-	DeleteBranch bool // -d: delete branch if no commit exists only on it
-	ForceBranch  bool // -D: force-delete branch regardless of merge state
-	Yes          bool // --yes: skip the confirmation prompt
-	NoTerminal   bool // stdin is not a terminal: refuse to prompt unless Yes is set
+	Name            string
+	DeleteBranch    bool // -d: delete branch if no commit exists only on it
+	ForceBranch     bool // -D: force-delete branch regardless of merge state
+	Yes             bool // --yes: skip the confirmation prompt
+	NoTerminal      bool // stdin is not a terminal: refuse to prompt unless Yes is set
+	DeleteLeftovers bool // --delete-leftovers: explicit consent to delete leftover entries
+	NoRecord        bool // --no-record: do not write the kept-branch ledger
+	Format          string
+	// Progress receives human-readable progress and prompts when Format is
+	// json; stdout then carries only the JSON document (ADR 0031 D5).
+	Progress io.Writer
+	// SkipCloseOut suppresses close-out discovery, prompting, and recording;
+	// prune performs them once for the whole batch.
+	SkipCloseOut bool
 }
 
 // RunSpaceDelete removes all worktrees belonging to a space. If -d or -D is
@@ -105,18 +133,56 @@ type SpaceDeleteArgs struct {
 // gh may be nil: it is only consulted to recognise a branch whose pull request
 // was merged (ADR 0019 D12).
 func RunSpaceDelete(ctx context.Context, cfg *config.Config, runner git.Runner, gh remote.Runner, args SpaceDeleteArgs, in io.Reader, out io.Writer, fsys ...trace.FS) error {
-	state.SetSpacesRoot(cfg.Spaces.RootDir)
-	var f trace.FS = trace.NewOsFS(nil)
-	if len(fsys) > 0 && fsys[0] != nil {
-		f = fsys[0]
+	if err := validateFormat(args.Format); err != nil {
+		return err
 	}
+	state.SetSpacesRoot(cfg.Spaces.RootDir)
+	f := cmdFS(fsys...)
+	dry := isDry(runner, f)
+	if trace.IsDry(runner) && !trace.IsDryRun(f) {
+		f = trace.NewOsFS(trace.NewRecorder(true))
+	}
+	jsonMode := formatIsJSON(args.Format)
+	human := out
+	if jsonMode {
+		if args.Progress != nil {
+			human = args.Progress
+		} else {
+			human = io.Discard
+		}
+	}
+	br := bufio.NewReader(in)
 	sp, err := state.Load(args.Name)
 	if err != nil {
 		return fmt.Errorf("load space %q: %w", args.Name, err)
 	}
 	if sp.IsLegacy() {
-		_, _ = fmt.Fprintf(out, "  %s space %q uses legacy state; run `wtg state migrate` to move it into the workspace\n",
+		_, _ = fmt.Fprintf(human, "  %s space %q uses legacy state; run `wtg state migrate` to move it into the workspace\n",
 			ui.SymWarn, args.Name)
+	}
+
+	// ADR 0047: classify and list leftovers before anything is removed, and
+	// obtain consent (proceed here; removal happens after worktrees and state).
+	leftovers := findLeftovers(cfg, sp)
+	if len(leftovers) > 0 {
+		printLeftovers(human, sp.Path, leftovers)
+	}
+
+	// ADR 0046: discover branches that are neither integrated nor on a remote
+	// before anything is removed.
+	checkPR := args.DeleteBranch && !args.ForceBranch
+	var candidates []closeOutCandidate
+	if !args.SkipCloseOut {
+		candidates = discoverCloseOut(ctx, runner, gh, sp, closeOutOptions{checkPR: checkPR})
+		if args.ForceBranch {
+			for i := range candidates {
+				if candidates[i].Branch == sp.Branch {
+					candidates[i].WillDelete = true
+				}
+			}
+			printForceDelete(human, sp)
+		}
+		printCloseOut(human, candidates)
 	}
 
 	// Pre-flight: gather warnings about uncommitted or unpushed work in
@@ -128,9 +194,6 @@ func RunSpaceDelete(ctx context.Context, cfg *config.Config, runner git.Runner, 
 		secret   []string // always.secrets files that differ from the main clone
 		mergedPR string   // "#<n>" when a merged PR already contains the branch's work
 	}
-	// Only -d needs the PR lookup: -D deletes regardless, and a plain delete
-	// leaves branches alone.
-	checkPR := args.DeleteBranch && !args.ForceBranch
 	warnResults := make([]warnResult, len(sp.Repos))
 	labels := make(map[string]string, len(sp.Repos))
 	for _, r := range sp.Repos {
@@ -177,20 +240,46 @@ func RunSpaceDelete(ctx context.Context, cfg *config.Config, runner git.Runner, 
 		warnings = append(warnings, wr.msgs...)
 	}
 
+	// Leftover consent happens before any removal (ADR 0047 D3).
+	leftoverConsent := args.DeleteLeftovers
+	if len(leftovers) > 0 {
+		switch {
+		case dry:
+			if args.DeleteLeftovers {
+				_, _ = fmt.Fprintf(human, "  %s would delete the leftover entries and remove %s\n", ui.SymPlan, sp.Path)
+			} else {
+				_, _ = fmt.Fprintf(human, "  %s would ask: %s\n", ui.SymPlan, leftoverPrompt(sp.Path, len(leftovers)))
+			}
+		case args.DeleteLeftovers:
+			// explicit consent
+		case args.NoTerminal:
+			return leftoverRefusalError(sp.Path, leftovers)
+		default:
+			ok, err := confirm(br, human, leftoverPrompt(sp.Path, len(leftovers)))
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return errors.New("aborted: nothing deleted")
+			}
+			leftoverConsent = true
+		}
+	}
+
 	needsForce := len(warnings) > 0
 	if needsForce {
 		for _, w := range warnings {
-			_, _ = fmt.Fprintf(out, "  %s %s\n", ui.SymWarn, w)
+			_, _ = fmt.Fprintf(human, "  %s %s\n", ui.SymWarn, w)
 		}
 		switch {
-		case trace.IsDryRun(f):
-			_, _ = fmt.Fprintln(out, "would ask: Delete workspace anyway?")
+		case dry:
+			_, _ = fmt.Fprintln(human, "would ask: Delete workspace anyway?")
 		case args.Yes:
 			// answered on the command line
 		case args.NoTerminal:
 			return errors.New("not deleting: stdin is not a terminal, so the confirmation prompt cannot be answered; pass --yes to delete anyway")
 		default:
-			ok, err := confirm(bufio.NewReader(in), out, "Delete workspace anyway?")
+			ok, err := confirm(br, human, "Delete workspace anyway?")
 			if err != nil {
 				return err
 			}
@@ -200,25 +289,67 @@ func RunSpaceDelete(ctx context.Context, cfg *config.Config, runner git.Runner, 
 		}
 	}
 
+	// Close-out confirmation: keep and record (the default), or cancel to land
+	// or push first (ADR 0046 D5).
+	if !args.SkipCloseOut && len(candidates) > 0 {
+		switch {
+		case dry:
+			_, _ = fmt.Fprintf(human, "  %s would ask: %s\n", ui.SymPlan, closeOutPrompt(len(candidates)))
+		case args.Yes:
+			// accepts the plan
+		case args.NoTerminal && !args.NoRecord:
+			return errors.New("not deleting: close-out branches need confirmation; pass --yes to keep and record them, or --no-record to skip the ledger")
+		default:
+			ok, err := confirmDefaultYes(br, human, closeOutPrompt(len(candidates)))
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return errors.New("aborted: nothing deleted; land or push the branches first")
+			}
+		}
+	}
+
 	// SymFail means the worktree could not be removed — state must be preserved
 	// because the worktree still exists. SymWarn means the worktree was removed
 	// but branch deletion failed — state cleanup still proceeds since the
 	// worktree is gone and the user can delete the branch manually.
 	hadError := false
-	tbl := ui.NewTableWriter(out)
+	tblTarget := human
+	if jsonMode {
+		tblTarget = io.Discard
+	}
+	tbl := ui.NewTableWriter(tblTarget)
+	doc := deleteOutputJSON{
+		SchemaVersion: jsonSchemaVersion,
+		Workspace:     sp.Name,
+		Path:          sp.Path,
+		DryRun:        dry,
+		Repos:         []deleteRepoJSON{},
+		KeptBranches:  []keptBranchJSON{},
+		Attention:     []string{},
+	}
+	doc.Attention = append(doc.Attention, warnings...)
+	for _, l := range leftovers {
+		doc.Leftovers = append(doc.Leftovers, leftoverJSON{Name: l.Name, Kind: l.Kind, Size: l.Size, Empty: l.Empty})
+	}
 	var keptEntries []state.RepoEntry
 	for _, r := range sp.Repos {
 		if files, isKept := kept[r.Name]; isKept {
 			keptEntries = append(keptEntries, r)
 			for _, rel := range files {
-				tbl.Row(r.Name, ui.Fail.Render(fmt.Sprintf("%s kept: %s differs from the main clone", ui.SymFail, rel)))
+				msg := fmt.Sprintf("%s kept: %s differs from the main clone", ui.SymFail, rel)
+				tbl.Row(r.Name, ui.Fail.Render(msg))
+				doc.Repos = append(doc.Repos, deleteRepoJSON{Name: r.Name, Outcome: "kept", Message: msg})
 			}
 			continue
 		}
 		sym, msg := deleteOne(runner, r, sp.Branch, args.DeleteBranch, args.ForceBranch, needsForce, mergedPRs[r.Name], f)
 		tbl.Row(r.Name, sym+" "+msg)
+		doc.Repos = append(doc.Repos, deleteRepoJSON{Name: r.Name, Outcome: deleteSymOutcome(sym), Message: msg})
 		if sym == ui.SymFail {
 			hadError = true
+			doc.Attention = append(doc.Attention, fmt.Sprintf("%s: %s", r.Name, msg))
 		} else {
 			// The worktree is gone; prune the now-empty intermediate
 			// directories (e.g. the org/group level of a nested repo name) so
@@ -228,36 +359,41 @@ func RunSpaceDelete(ctx context.Context, cfg *config.Config, runner git.Runner, 
 	}
 	tbl.Flush()
 	if hadError {
-		return fmt.Errorf("some worktrees could not be removed; space %q not deleted from state", args.Name)
+		err := fmt.Errorf("some worktrees could not be removed; space %q not deleted from state", args.Name)
+		if jsonMode {
+			_ = writeJSON(out, doc)
+		}
+		return err
 	}
 	if len(keptEntries) > 0 {
-		return keepSpace(sp, keptEntries, args.Name, out, f)
+		err := keepSpace(sp, keptEntries, args.Name, human, f)
+		doc.Attention = append(doc.Attention, err.Error())
+		if jsonMode {
+			_ = writeJSON(out, doc)
+		}
+		return err
 	}
-	if isDry(runner, f) {
-		_, _ = fmt.Fprintf(out, "Would delete workspace root: %s\n", sp.Path)
+	if dry {
+		_, _ = fmt.Fprintf(human, "Would delete workspace root: %s\n", sp.Path)
 	} else {
-		_, _ = fmt.Fprintf(out, "Deleting workspace root: %s\n", sp.Path)
+		_, _ = fmt.Fprintf(human, "Deleting workspace root: %s\n", sp.Path)
 	}
 
 	// Warn if the user's working directory is inside the space root; the shell
 	// will be left in a broken state after the directory is removed.
 	if cwd, err := os.Getwd(); err == nil {
 		if cwd == sp.Path || strings.HasPrefix(cwd, sp.Path+string(filepath.Separator)) {
-			_, _ = fmt.Fprintf(out, "  %s your working directory is inside the space; cd elsewhere after deletion\n", ui.SymWarn)
+			_, _ = fmt.Fprintf(human, "  %s your working directory is inside the space; cd elsewhere after deletion\n", ui.SymWarn)
 		}
 	}
 
-	// Remove the go.work file that was written into the space root. Failure here
-	// is reported but does not abort the delete — the state and worktrees are
-	// already gone.
-	if sp.GoWorkspace {
-		goWorkPath := filepath.Join(sp.Path, "go.work")
-		if err := f.Remove(goWorkPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			_, _ = fmt.Fprintf(out, "  %s could not remove go.work: %v\n", ui.SymWarn, err)
-		}
-		goWorkSumPath := filepath.Join(sp.Path, "go.work.sum")
-		if err := f.Remove(goWorkSumPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			_, _ = fmt.Fprintf(out, "  %s could not remove go.work.sum: %v\n", ui.SymWarn, err)
+	// Remove the go.work files that wtg owns in the space root. Failure here is
+	// reported but does not abort the delete — the state and worktrees are already
+	// gone.
+	for _, name := range []string{"go.work", "go.work.sum"} {
+		p := filepath.Join(sp.Path, name)
+		if err := f.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			_, _ = fmt.Fprintf(human, "  %s could not remove %s: %v\n", ui.SymWarn, name, err)
 		}
 	}
 
@@ -265,24 +401,103 @@ func RunSpaceDelete(ctx context.Context, cfg *config.Config, runner git.Runner, 
 	for _, fPath := range cfg.Always.Files {
 		dst := filepath.Join(sp.Path, filepath.Base(fPath))
 		if err := f.Remove(dst); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			_, _ = fmt.Fprintf(out, "  %s could not remove %s: %v\n", ui.SymWarn, filepath.Base(fPath), err)
+			_, _ = fmt.Fprintf(human, "  %s could not remove %s: %v\n", ui.SymWarn, filepath.Base(fPath), err)
 		}
 	}
 
 	// Remove the workspace's own state file (and .wtg if empty) before the
 	// root, so the root can be removed cleanly (ADR 0045 D1).
 	if err := state.Delete(args.Name, f); err != nil {
+		if jsonMode {
+			_ = writeJSON(out, doc)
+		}
 		return err
 	}
 
-	// Remove the space root directory. Only succeeds when empty; if the user
-	// placed other files there, report a warning so they can clean up manually.
-	if err := f.Remove(sp.Path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		_, _ = fmt.Fprintf(out, "  %s could not remove space directory %s: %v\n", ui.SymWarn, sp.Path, err)
+	// Remove the consented leftover entries before the root (ADR 0047 D4).
+	if leftoverConsent && len(leftovers) > 0 {
+		if err := removeLeftoverEntries(leftovers, f); err != nil {
+			doc.Attention = append(doc.Attention, err.Error())
+			if jsonMode {
+				_ = writeJSON(out, doc)
+			}
+			return err
+		}
 	}
 
-	runSpaceScript(cfg, "delete", sp, repoNames(sp), out, f)
+	// Remove the space root directory (ADR 0047 D7: never report success while
+	// the root remains).
+	if err := f.Remove(sp.Path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		err = fmt.Errorf("could not remove workspace root %s: %v; remove remaining entries manually or pass --delete-leftovers", sp.Path, err)
+		doc.Attention = append(doc.Attention, err.Error())
+		if jsonMode {
+			_ = writeJSON(out, doc)
+		}
+		return err
+	}
+
+	// Record branches that remain and are still close-out candidates
+	// (ADR 0046 D3/D5/D7).
+	if !args.SkipCloseOut && len(candidates) > 0 {
+		var remaining []closeOutCandidate
+		for _, c := range candidates {
+			if c.WillDelete {
+				continue
+			}
+			remaining = append(remaining, c)
+		}
+		ledgerRes := recordKeptCandidates(remaining, args.NoRecord, dry, f, human)
+		doc.Ledger = &ledgerRes
+		for _, c := range remaining {
+			doc.KeptBranches = append(doc.KeptBranches, candidateJSON(c))
+		}
+	}
+
+	runSpaceScript(cfg, "delete", sp, repoNames(sp), human, f)
+	if jsonMode {
+		return writeJSON(out, doc)
+	}
 	return nil
+}
+
+func deleteSymOutcome(sym string) string {
+	switch sym {
+	case ui.SymOK:
+		return "removed"
+	case ui.SymPlan:
+		return "planned"
+	case ui.SymWarn:
+		return "attention"
+	case ui.SymFail:
+		return "failed"
+	default:
+		return "removed"
+	}
+}
+
+type deleteRepoJSON struct {
+	Name    string `json:"name"`
+	Outcome string `json:"outcome"`
+	Message string `json:"message"`
+}
+
+type leftoverJSON struct {
+	Name  string `json:"name"`
+	Kind  string `json:"kind"`
+	Size  int64  `json:"size"`
+	Empty bool   `json:"empty"`
+}
+
+type deleteOutputJSON struct {
+	SchemaVersion int              `json:"schema_version"`
+	Workspace     string           `json:"workspace"`
+	Path          string           `json:"path"`
+	DryRun        bool             `json:"dry_run"`
+	Repos         []deleteRepoJSON `json:"repos"`
+	KeptBranches  []keptBranchJSON `json:"kept_branches"`
+	Ledger        *ledgerResult    `json:"ledger,omitempty"`
+	Leftovers     []leftoverJSON   `json:"leftovers,omitempty"`
+	Attention     []string         `json:"attention"`
 }
 
 // branchWarnings reports commits that exist on no remote for the workspace

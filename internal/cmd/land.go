@@ -42,6 +42,8 @@ listing the other PRs in the workspace (use --no-link to suppress).
 --delete runs wtg delete on the workspace when nothing needs attention,
 leaving every branch in place. --delete-remote-branch removes origin/<branch>
 after a merge-landing, where the commits are on the base branch already.
+--delete-leftovers applies to that delete and requires --delete; it consents
+to removing leftover entries in the workspace root.
 
 The workspace argument is optional when run from inside a workspace.`,
 		ShellComplete: completeSpaces,
@@ -66,9 +68,16 @@ The workspace argument is optional when run from inside a workspace.`,
 				Name:  "delete-remote-branch",
 				Usage: "after a merge-landing, delete origin/<branch> (merge strategy only)",
 			},
+			&cli.BoolFlag{
+				Name:  "delete-leftovers",
+				Usage: "with --delete, delete leftover entries in the workspace root without asking (never implied by --yes)",
+			},
 			outputFormatFlag(),
 		},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
+			if cmd.Bool("delete-leftovers") && !cmd.Bool("delete") {
+				return fmt.Errorf("--delete-leftovers requires --delete")
+			}
 			spaceName, err := resolveSpaceArg(cmd.Args().First(), cmd.Args().Len() == 0)
 			if err != nil {
 				return err
@@ -89,8 +98,9 @@ The workspace argument is optional when run from inside a workspace.`,
 				return err
 			}
 			return RunSpaceDelete(ctx, cfg, runner, gh, SpaceDeleteArgs{
-				Name:       spaceName,
-				NoTerminal: !term.IsTerminal(int(os.Stdin.Fd())),
+				Name:            spaceName,
+				NoTerminal:      !term.IsTerminal(int(os.Stdin.Fd())),
+				DeleteLeftovers: cmd.Bool("delete-leftovers"),
 			}, os.Stdin, os.Stdout, fsys...)
 		},
 	}

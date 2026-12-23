@@ -1,8 +1,10 @@
 package cmd
 
 import (
+	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -36,7 +38,15 @@ Without workspace arguments every known workspace is considered. A candidate
 is removed like "wtg delete": worktrees and the workspace state are removed;
 branches are kept unless --delete-branch is given (--no-delete-branch is the
 default). --offline forbids all network checks; --yes answers the same
-confirmation prompts delete would ask.`,
+confirmation prompts delete would ask.
+
+Before removing anything, prune reports each candidate workspace's local
+branches that are neither integrated into their effective base nor on a
+remote, records the branches it keeps in the kept-branch ledger (suppressed
+by --no-record), and lists leftover entries in each workspace root. On a
+terminal it asks once for the whole batch; without one, a workspace with
+leftovers needs --delete-leftovers and a workspace with kept branches needs
+--yes, otherwise it is kept with a warning and a non-zero exit.`,
 		ShellComplete: completeSpaces,
 		Flags: []cli.Flag{
 			&cli.DurationFlag{
@@ -65,6 +75,15 @@ confirmation prompts delete would ask.`,
 				Aliases: []string{"y"},
 				Usage:   "answer confirmation prompts with yes (required when stdin is not a terminal)",
 			},
+			&cli.BoolFlag{
+				Name:  "delete-leftovers",
+				Usage: "delete leftover entries in pruned workspace roots without asking (never implied by --yes)",
+			},
+			&cli.BoolFlag{
+				Name:  "no-record",
+				Usage: "do not record kept branches in the user-local ledger",
+			},
+			outputFormatFlag(),
 		},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
 			if cmd.Bool("delete-branch") && cmd.Bool("no-delete-branch") {
@@ -79,13 +98,17 @@ confirmation prompts delete would ask.`,
 			}
 			state.SetSpacesRoot(cfg.Spaces.RootDir)
 			return RunSpacePrune(ctx, cfg, runner, gh, SpacePruneArgs{
-				Names:        cmd.Args().Slice(),
-				MinAge:       cmd.Duration("min-age"),
-				DeleteBranch: cmd.Bool("delete-branch"),
-				CheckPR:      cmd.Bool("check-pr"),
-				Offline:      cmd.Bool("offline"),
-				Yes:          cmd.Bool("yes"),
-				NoTerminal:   !term.IsTerminal(int(os.Stdin.Fd())),
+				Names:           cmd.Args().Slice(),
+				MinAge:          cmd.Duration("min-age"),
+				DeleteBranch:    cmd.Bool("delete-branch"),
+				CheckPR:         cmd.Bool("check-pr"),
+				Offline:         cmd.Bool("offline"),
+				Yes:             cmd.Bool("yes"),
+				NoTerminal:      !term.IsTerminal(int(os.Stdin.Fd())),
+				DeleteLeftovers: cmd.Bool("delete-leftovers"),
+				NoRecord:        cmd.Bool("no-record"),
+				Format:          cmd.String("format"),
+				Progress:        os.Stderr,
 			}, os.Stdin, os.Stdout, fsys...)
 		},
 	}
@@ -93,13 +116,17 @@ confirmation prompts delete would ask.`,
 
 // SpacePruneArgs holds parsed arguments for RunSpacePrune.
 type SpacePruneArgs struct {
-	Names        []string
-	MinAge       time.Duration
-	DeleteBranch bool
-	CheckPR      bool
-	Offline      bool
-	Yes          bool
-	NoTerminal   bool
+	Names           []string
+	MinAge          time.Duration
+	DeleteBranch    bool
+	CheckPR         bool
+	Offline         bool
+	Yes             bool
+	NoTerminal      bool
+	DeleteLeftovers bool
+	NoRecord        bool
+	Format          string
+	Progress        io.Writer
 }
 
 type pruneOutcome struct {
@@ -110,6 +137,10 @@ type pruneOutcome struct {
 	warning    bool     // kept because of a warning (non-zero exit)
 	integrated []string // per-repo integration detail for candidate rows
 	row        opResult
+	kept       []closeOutCandidate
+	leftovers  []leftoverEntry
+	pruned     bool
+	ledger     *ledgerResult
 }
 
 type pruneTarget struct {
@@ -120,11 +151,25 @@ type pruneTarget struct {
 
 // RunSpacePrune finds integrated workspaces and optionally removes them.
 func RunSpacePrune(ctx context.Context, cfg *config.Config, runner git.Runner, gh remote.Runner, args SpacePruneArgs, in io.Reader, out io.Writer, fsys ...trace.FS) error {
+	if err := validateFormat(args.Format); err != nil {
+		return err
+	}
 	targets, err := pruneTargets(args.Names)
 	if err != nil {
 		return err
 	}
-	dry := trace.IsDry(runner)
+	f := cmdFS(fsys...)
+	dry := isDry(runner, f)
+	jsonMode := formatIsJSON(args.Format)
+	human := out
+	if jsonMode {
+		if args.Progress != nil {
+			human = args.Progress
+		} else {
+			human = io.Discard
+		}
+	}
+	br := bufio.NewReader(in)
 
 	outcomes := make([]pruneOutcome, len(targets))
 	var g errgroup.Group
@@ -145,6 +190,100 @@ func RunSpacePrune(ctx context.Context, cfg *config.Config, runner git.Runner, g
 	}
 	_ = g.Wait() // goroutines always return nil; outcomes are written to outcomes[i]
 
+	for i := range outcomes {
+		o := &outcomes[i]
+		if o.candidate && o.space != nil {
+			o.leftovers = findLeftovers(cfg, o.space)
+		}
+	}
+
+	// ADR 0046 D2 / ADR 0047 D2: report candidates and leftovers before
+	// anything is removed.
+	for i := range outcomes {
+		o := &outcomes[i]
+		if !o.candidate || o.space == nil {
+			continue
+		}
+		printCloseOut(human, o.kept)
+		printLeftovers(human, o.space.Path, o.leftovers)
+	}
+
+	if dry {
+		for i := range outcomes {
+			o := &outcomes[i]
+			if !o.candidate || o.space == nil {
+				continue
+			}
+			if len(o.leftovers) > 0 {
+				if args.DeleteLeftovers {
+					_, _ = fmt.Fprintf(human, "  %s would delete the leftover entries in %s\n", ui.SymPlan, o.space.Path)
+				} else {
+					_, _ = fmt.Fprintf(human, "  %s would ask: %s\n", ui.SymPlan, leftoverPrompt(o.space.Path, len(o.leftovers)))
+				}
+			}
+			if len(o.kept) > 0 {
+				_, _ = fmt.Fprintf(human, "  %s would ask: %s\n", ui.SymPlan, closeOutPrompt(len(o.kept)))
+				res := recordKeptCandidates(o.kept, args.NoRecord, true, f, human)
+				o.ledger = &res
+			}
+		}
+	} else {
+		if args.NoTerminal {
+			for i := range outcomes {
+				o := &outcomes[i]
+				if !o.candidate || o.space == nil {
+					continue
+				}
+				if len(o.leftovers) > 0 && !args.DeleteLeftovers {
+					o.candidate = false
+					o.warning = true
+					o.reason = fmt.Sprintf("leftover entries in workspace root (%s); pass --delete-leftovers to delete them", leftoverNames(o.leftovers))
+					continue
+				}
+				if len(o.kept) > 0 && !args.Yes && !args.NoRecord {
+					o.candidate = false
+					o.warning = true
+					o.reason = fmt.Sprintf("%d kept branch(es) need confirmation; pass --yes to keep and record them", len(o.kept))
+				}
+			}
+		} else {
+			totalLeftovers, workspacesWithLeftovers := 0, 0
+			totalKept := 0
+			for i := range outcomes {
+				o := &outcomes[i]
+				if !o.candidate || o.space == nil {
+					continue
+				}
+				if len(o.leftovers) > 0 && !args.DeleteLeftovers {
+					totalLeftovers += len(o.leftovers)
+					workspacesWithLeftovers++
+				}
+				if len(o.kept) > 0 && !args.Yes {
+					totalKept += len(o.kept)
+				}
+			}
+			if totalLeftovers > 0 {
+				ok, err := confirm(br, human, pruneLeftoverPrompt(totalLeftovers, workspacesWithLeftovers))
+				if err != nil {
+					return err
+				}
+				if !ok {
+					return errors.New("aborted: nothing pruned")
+				}
+				args.DeleteLeftovers = true
+			}
+			if totalKept > 0 {
+				ok, err := confirmDefaultYes(br, human, closeOutPrompt(totalKept))
+				if err != nil {
+					return err
+				}
+				if !ok {
+					return errors.New("aborted: nothing pruned; land or push the branches first")
+				}
+			}
+		}
+	}
+
 	spaces := make([]*state.Space, 0, len(targets))
 	for _, t := range targets {
 		if t.space != nil {
@@ -155,10 +294,29 @@ func RunSpacePrune(ctx context.Context, cfg *config.Config, runner git.Runner, g
 	currentPruned := false
 	if !dry {
 		currentPruned = runPruneDeletions(ctx, cfg, runner, gh, args, in, outcomes, current, fsys...)
+		for i := range outcomes {
+			o := &outcomes[i]
+			if !o.pruned || len(o.kept) == 0 {
+				continue
+			}
+			res := recordKeptCandidates(o.kept, args.NoRecord, false, f, human)
+			o.ledger = &res
+		}
 	}
 
-	tbl := ui.NewTableWriter(out)
+	tblTarget := human
+	if jsonMode {
+		tblTarget = io.Discard
+	}
+	tbl := ui.NewTableWriter(tblTarget)
 	var attention []string
+	doc := pruneOutputJSON{
+		SchemaVersion: jsonSchemaVersion,
+		DryRun:        dry,
+		Workspaces:    []pruneWorkspaceJSON{},
+		KeptBranches:  []keptBranchJSON{},
+		Attention:     []string{},
+	}
 	for i := range outcomes {
 		o := &outcomes[i]
 		if o.row.msg == "" {
@@ -167,18 +325,54 @@ func RunSpacePrune(ctx context.Context, cfg *config.Config, runner git.Runner, g
 		tbl.Row(o.name, o.row.render())
 		if o.warning {
 			attention = append(attention, o.name)
+			doc.Attention = append(doc.Attention, fmt.Sprintf("%s: %s", o.name, o.reason))
+		}
+		outcome := "skipped"
+		switch {
+		case o.warning:
+			outcome = "attention"
+		case o.candidate && dry:
+			outcome = "planned"
+		case o.planned():
+			outcome = "pruned"
+		}
+		row := pruneWorkspaceJSON{Name: o.name, Outcome: outcome, Message: o.row.msg, Reason: o.reason}
+		if len(o.integrated) > 0 {
+			row.Integrated = o.integrated
+		}
+		doc.Workspaces = append(doc.Workspaces, row)
+		if o.ledger != nil {
+			doc.Ledger = mergeLedgerResult(doc.Ledger, *o.ledger)
+		}
+		if o.pruned || dry || o.warning {
+			for _, c := range o.kept {
+				doc.KeptBranches = append(doc.KeptBranches, candidateJSON(c))
+			}
 		}
 	}
 	tbl.Flush()
 
 	if currentPruned {
-		_, _ = fmt.Fprintf(out, "%s your working directory is inside workspace %q; cd elsewhere after deletion\n",
+		_, _ = fmt.Fprintf(human, "%s your working directory is inside workspace %q; cd elsewhere after deletion\n",
 			ui.SymWarn, current.Name)
+	}
+	if jsonMode {
+		if err := writeJSON(out, doc); err != nil {
+			return err
+		}
 	}
 	if len(attention) > 0 {
 		return fmt.Errorf("prune kept %d workspace(s) needing attention: %s", len(attention), strings.Join(attention, ", "))
 	}
 	return nil
+}
+
+func pruneLeftoverPrompt(total, workspaces int) string {
+	entry := "entries"
+	if total == 1 {
+		entry = "entry"
+	}
+	return fmt.Sprintf("Delete these %d leftover %s in %d workspace(s) and remove their roots?", total, entry, workspaces)
 }
 
 func pruneTargets(names []string) ([]pruneTarget, error) {
@@ -326,6 +520,10 @@ func evaluatePrune(ctx context.Context, cfg *config.Config, runner git.Runner, g
 	}
 
 	out.candidate = true
+	out.kept = discoverCloseOut(ctx, runner, gh, sp, closeOutOptions{
+		checkPR: args.CheckPR && !args.Offline,
+		offline: args.Offline,
+	})
 	return out
 }
 
@@ -350,10 +548,13 @@ func runPruneDeletions(ctx context.Context, cfg *config.Config, runner git.Runne
 		o := &outcomes[i]
 		var buf bytes.Buffer
 		err := RunSpaceDelete(ctx, cfg, runner, gh, SpaceDeleteArgs{
-			Name:         o.name,
-			DeleteBranch: args.DeleteBranch,
-			Yes:          args.Yes,
-			NoTerminal:   args.NoTerminal,
+			Name:            o.name,
+			DeleteBranch:    args.DeleteBranch,
+			Yes:             args.Yes,
+			NoTerminal:      args.NoTerminal,
+			DeleteLeftovers: args.DeleteLeftovers,
+			NoRecord:        true,
+			SkipCloseOut:    true,
 		}, in, &buf, fsys...)
 		if err != nil {
 			o.candidate = false
@@ -362,6 +563,7 @@ func runPruneDeletions(ctx context.Context, cfg *config.Config, runner git.Runne
 			o.row = opResult{sym: ui.SymWarn, msg: fmt.Sprintf("kept — %s", err.Error())}
 			return false
 		}
+		o.pruned = true
 		o.row = opResult{sym: ui.SymOK, msg: fmt.Sprintf("pruned — %s", strings.Join(o.integrated, "; "))}
 		return true
 	}
@@ -377,4 +579,42 @@ func runPruneDeletions(ctx context.Context, cfg *config.Config, runner git.Runne
 		prunedCurrent = deleteOne(currentIdx)
 	}
 	return prunedCurrent
+}
+
+func (o pruneOutcome) planned() bool { return o.pruned }
+
+type pruneWorkspaceJSON struct {
+	Name       string   `json:"name"`
+	Outcome    string   `json:"outcome"`
+	Message    string   `json:"message"`
+	Reason     string   `json:"reason,omitempty"`
+	Integrated []string `json:"integrated,omitempty"`
+}
+
+type pruneOutputJSON struct {
+	SchemaVersion int                  `json:"schema_version"`
+	DryRun        bool                 `json:"dry_run"`
+	Workspaces    []pruneWorkspaceJSON `json:"workspaces"`
+	KeptBranches  []keptBranchJSON     `json:"kept_branches"`
+	Ledger        *ledgerResult        `json:"ledger,omitempty"`
+	Attention     []string             `json:"attention"`
+}
+
+func mergeLedgerResult(cur *ledgerResult, add ledgerResult) *ledgerResult {
+	if cur == nil {
+		r := add
+		return &r
+	}
+	cur.Recorded += add.Recorded
+	cur.Skipped = cur.Skipped || add.Skipped
+	if cur.Path == "" {
+		cur.Path = add.Path
+	}
+	if add.Error != "" {
+		if cur.Error != "" {
+			cur.Error += "; "
+		}
+		cur.Error += add.Error
+	}
+	return cur
 }

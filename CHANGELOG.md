@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `wtg kept list` and `wtg kept forget <repo> <branch>` review and manage branches kept after a workspace removal whose work is neither integrated into their effective base nor on any remote; kept branches are recorded in a user-local ledger at `$XDG_STATE_HOME/wtg/kept-branches.yaml` (mode `0600`), reconciled on read, and summarised by `wtg status` when non-empty. `delete` and `prune` report close-out candidates before removal with copyable recovery commands, record the branches they keep, accept `--no-record` for scripts, and `delete -D` names the branches it will force-delete first (ADR 0046)
+- `--delete-leftovers` on `delete`, `land --delete`, and `prune` explicitly consents to removing leftover entries in a workspace root after listing each entry's type and size without reading its contents. Without the flag, a terminal asks once with No as default and non-interactive runs refuse with a non-zero exit naming the entries; `--yes` does not imply it, and symlinks are unlinked without following their targets (ADR 0047)
+- `--format=json` on `delete` and `prune` carries per-repo or per-workspace outcomes, kept-branch entries, ledger results, and leftovers; `wtg kept list --format=json` and `wtg status --format=json`'s `kept_branches` expose the ledger
+
+### Changed
+
+- `wtg delete` no longer reports success while a workspace root remains: a root that cannot be removed or holds unconsented leftover entries exits non-zero, and leftovers are removed through the recorder so `--summary` lists them
+- `wtg land --delete` and `wtg prune` share the close-out report and leftover consent rules with `wtg delete`; `prune` asks once for the whole batch on a terminal and keeps each workspace with a warning when leftovers need consent without a terminal
+
 ## [1.12.1] - 2026-12-17
 
 ### Fixed

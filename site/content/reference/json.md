@@ -6,7 +6,7 @@ weight = 40
 
 # JSON Output
 
-Read-only and preview commands accept `--format=json` (ADR 0031). The flag is per command, not global, and every document carries an integer `schema_version` (currently `1`). Fields are only added within a version; removing or changing a field's meaning requires a new version.
+Read-only, preview, and mutating commands accept `--format=json` (ADR 0031). The flag is per command, not global, and every document carries an integer `schema_version` (currently `1`). Fields are only added within a version; removing or changing a field's meaning requires a new version.
 
 Machine output goes to stdout and nothing else does: progress, warnings, `--summary`, and `--dry-run` plans stay off stdout. Exit codes are unchanged; a command that needs attention still exits non-zero, and the JSON document names the reasons in its `attention` array.
 
@@ -21,6 +21,7 @@ Optional fields (`base`, `ref`, `stored`, `remote_head`, `pr_number`, `pr_url`, 
 | `schema_version` | integer | `1` |
 | `repos` | array | main clone entries, same object shape as `wtg repo status` |
 | `workspaces` | array | workspace entries |
+| `kept_branches` | array | active kept-branch reminders (ADR 0046); omitted when none |
 | `attention` | array of strings | reasons needing attention, e.g. dirty repo, branch mismatch, missing state |
 
 Workspace object:
@@ -66,6 +67,18 @@ Returns `{ "schema_version": 1, "repos": [...], "attention": [...] }`. Each repo
 ## `wtg land --format=json`
 
 Returns `{ "schema_version": 1, "workspace": "...", "branch": "...", "dry_run": true|false, "repos": [...], "attention": [...] }`. Each repo object has `name`, `outcome` (`ok`, `planned`, `skipped`, `attention`, or `failed`), `message`, `pr_number` (omitted when none), and `pr_url` (omitted when none). `--dry-run --format=json` reports planned actions with `dry_run: true`.
+
+## `wtg kept list --format=json`
+
+Returns `{ "schema_version": 1, "branches": [...], "cleared": N }`. Each branch object has `workspace`, `repo`, `repo_path`, `remote` (omitted when absent), `branch`, `tip`, `base` (omitted when absent), `recorded_at` (RFC 3339), `last_state`, and `state`. `cleared` is omitted when no resolved entries were cleared.
+
+## `wtg delete --format=json`
+
+Returns `{ "schema_version": 1, "workspace": "...", "path": "...", "dry_run": true|false, "repos": [...], "kept_branches": [...], "ledger": {...}, "leftovers": [...], "attention": [...] }`. Each repo object has `name`, `outcome` (`removed`, `planned`, `kept`, `attention`, or `failed`), and `message`. `kept_branches` lists candidate branches that remain (ADR 0046); each has `workspace`, `repo`, `repo_path`, `remote` (omitted when absent), `branch`, `tip`, `base` (omitted when absent), `ahead`, `last_commit` (RFC 3339, omitted when unknown), and `state`. `ledger` is omitted when no candidates were handled; otherwise it has `recorded`, `skipped` (true with `--no-record`), `path`, and `error` (omitted on success). `leftovers` lists workspace-root entries wtg did not create, with `name`, `kind`, `size`, and `empty`; omitted when none.
+
+## `wtg prune --format=json`
+
+Returns `{ "schema_version": 1, "dry_run": true|false, "workspaces": [...], "kept_branches": [...], "ledger": {...}, "attention": [...] }`. Each workspace object has `name`, `outcome` (`pruned`, `planned`, `attention`, or `skipped`), `message`, `reason` (omitted when empty), and `integrated` (omitted when empty). `kept_branches` uses the same shape as `wtg delete --format=json`; `ledger` aggregates recorded and skipped counts and any error.
 
 ## `wtg path --format=json`
 

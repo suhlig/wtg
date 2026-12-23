@@ -17,11 +17,12 @@ import (
 	"github.com/suhlig/wtg/internal/config"
 	"github.com/suhlig/wtg/internal/git"
 	"github.com/suhlig/wtg/internal/state"
+	"github.com/suhlig/wtg/internal/trace"
 	"github.com/suhlig/wtg/internal/ui"
 )
 
 // StatusCommand returns the top-level `wtg status` command.
-func StatusCommand(runner git.Runner) *cli.Command {
+func StatusCommand(runner git.Runner, fsys ...trace.FS) *cli.Command {
 	return &cli.Command{
 		Name:      "status",
 		Usage:     "show status of repos and workspaces",
@@ -56,9 +57,12 @@ directory.`,
 					state.SetSpacesRoot(cfg.Spaces.RootDir)
 				}
 				if formatIsJSON(format) {
-					return RunStatusJSON(cfg, runner, names, os.Stdout)
+					return RunStatusJSON(cfg, runner, names, os.Stdout, fsys...)
 				}
-				return RunSpaceStatus(runner, names, detailed, os.Stdout)
+				if err := RunSpaceStatus(runner, names, detailed, os.Stdout, fsys...); err != nil {
+					return err
+				}
+				return nil
 			}
 			cfg, err := config.Load(cmd.Root().String("config"))
 			if err != nil {
@@ -66,7 +70,7 @@ directory.`,
 			}
 			state.SetSpacesRoot(cfg.Spaces.RootDir)
 			if formatIsJSON(format) {
-				return RunStatusJSON(cfg, runner, nil, os.Stdout)
+				return RunStatusJSON(cfg, runner, nil, os.Stdout, fsys...)
 			}
 			_, _ = fmt.Fprintf(os.Stdout, "%s\n", ui.SectionHeader("REPOS"))
 			if err := RunRepoStatus(cfg, runner, nil, false, os.Stdout); err != nil {
@@ -74,7 +78,10 @@ directory.`,
 			}
 			_, _ = fmt.Fprintln(os.Stdout)
 			_, _ = fmt.Fprintf(os.Stdout, "%s\n", ui.SectionHeader("SPACES"))
-			return RunSpaceStatus(runner, nil, detailed, os.Stdout)
+			if err := RunSpaceStatus(runner, nil, detailed, os.Stdout, fsys...); err != nil {
+				return err
+			}
+			return nil
 		},
 	}
 }
@@ -83,7 +90,7 @@ directory.`,
 // detail for every space; the space containing the current directory is shown
 // first. With named spaces it shows full per-repo detail for each. The
 // --detailed flag adds individual modified-file listings under each repo row.
-func RunSpaceStatus(runner git.Runner, names []string, detailed bool, out io.Writer) error {
+func RunSpaceStatus(runner git.Runner, names []string, detailed bool, out io.Writer, fsys ...trace.FS) error {
 	if len(names) == 0 {
 		entries, err := state.ListEntries()
 		if err != nil {
@@ -122,7 +129,7 @@ func RunSpaceStatus(runner git.Runner, names []string, detailed bool, out io.Wri
 			_, _ = fmt.Fprintf(out, "%s %s  %s  %s\n",
 				ui.Warn.Render(ui.SymWarn), e.Name, ui.Muted.Render(e.Path), e.Missing)
 		}
-		return nil
+		return printKeptStatus(runner, out, fsys...)
 	}
 
 	for i, name := range names {
@@ -137,7 +144,7 @@ func RunSpaceStatus(runner git.Runner, names []string, detailed bool, out io.Wri
 			return err
 		}
 	}
-	return nil
+	return printKeptStatus(runner, out, fsys...)
 }
 
 // workspaceRepoJSON is one repo entry in a workspace's status JSON.
@@ -175,6 +182,7 @@ type statusOutputJSON struct {
 	SchemaVersion int                   `json:"schema_version"`
 	Repos         []mainRepoStatusJSON  `json:"repos"`
 	Workspaces    []workspaceStatusJSON `json:"workspaces"`
+	KeptBranches  []keptBranchJSON      `json:"kept_branches,omitempty"`
 	Attention     []string              `json:"attention"`
 }
 
@@ -249,7 +257,7 @@ func missingWorkspaceStatusJSON(e state.Entry) workspaceStatusJSON {
 // the document contains the main repo clones and all workspaces; with names it
 // contains only the named workspaces. stdout receives only the JSON document
 // (ADR 0031 D5).
-func RunStatusJSON(cfg *config.Config, runner git.Runner, names []string, out io.Writer) error {
+func RunStatusJSON(cfg *config.Config, runner git.Runner, names []string, out io.Writer, fsys ...trace.FS) error {
 	doc := statusOutputJSON{
 		SchemaVersion: jsonSchemaVersion,
 		Repos:         []mainRepoStatusJSON{},
@@ -289,7 +297,43 @@ func RunStatusJSON(cfg *config.Config, runner git.Runner, names []string, out io
 		}
 	}
 	sort.Slice(doc.Workspaces, func(i, j int) bool { return doc.Workspaces[i].Name < doc.Workspaces[j].Name })
+	if active, _, err := reconcileKept(runner, cmdFS(fsys...), true); err == nil {
+		for _, e := range active {
+			doc.KeptBranches = append(doc.KeptBranches, ledgerEntryJSON(e))
+		}
+	}
 	return writeJSON(out, doc)
+}
+
+// printKeptStatus prints the compact kept-branches section only when the
+// ledger has active entries (ADR 0046 D4).
+func printKeptStatus(runner git.Runner, out io.Writer, fsys ...trace.FS) error {
+	active, cleared, err := reconcileKept(runner, cmdFS(fsys...), true)
+	if err != nil {
+		return err
+	}
+	if cleared > 0 {
+		word := "entries"
+		if cleared == 1 {
+			word = "entry"
+		}
+		_, _ = fmt.Fprintf(out, "\nCleared %d resolved kept-branch %s.\n", cleared, word)
+	}
+	if len(active) == 0 {
+		return nil
+	}
+	_, _ = fmt.Fprintf(out, "\n%s\n", ui.SectionHeader("KEPT BRANCHES"))
+	now := time.Now()
+	tbl := ui.NewTableWriter(out)
+	for _, e := range active {
+		repo := e.RepoName
+		if repo == "" {
+			repo = filepath.Base(e.RepoPath)
+		}
+		tbl.Row(repo, e.Branch, shortHash(e.Tip), formatKeptAge(e.RecordedAt, now), e.LastState)
+	}
+	tbl.Flush()
+	return nil
 }
 
 // spaceContainingCWD returns the first space whose path contains the current

@@ -1,7 +1,10 @@
 // Package git provides the Runner interface and its system-git implementation.
 package git
 
-import "errors"
+import (
+	"errors"
+	"time"
+)
 
 // WorktreeInfo describes a single git worktree.
 type WorktreeInfo struct {
@@ -137,6 +140,9 @@ type Runner interface {
 	// CommitsAhead counts commits reachable from branch but not from base.
 	// Used by `wtg land` to decide whether a repo has work to publish.
 	CommitsAhead(repoPath, base, branch string) (int, error)
+	// LastCommitDate returns the committer date of the commit rev resolves to.
+	// Used by the close-out report (ADR 0046 D2).
+	LastCommitDate(repoPath, rev string) (time.Time, error)
 	// CommitsOnNoRemote counts commits reachable from ref that no remote-tracking
 	// ref contains (git rev-list --count <ref> --not --remotes). A non-zero
 	// count means the commits exist only in this clone. Used by `wtg delete`

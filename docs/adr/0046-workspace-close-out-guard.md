@@ -1,6 +1,6 @@
 # ADR 0046: Workspace close-out guard for unmerged and unpushed branches
 
-- Status: Accepted (implementation pending)
+- Status: Accepted (implemented)
 - Date: 2026-12-21
 - Author: Steffen Uhlig
 
@@ -73,8 +73,4 @@ Removal is still plain `git worktree remove` and branch cleanup is still `git br
 
 ## Follow-ups
 
-- Implement candidate discovery by reusing the integration checks from [ADR 0034](0034-bulk-prune.md) and the remote check from [ADR 0019](0019-workspace-land.md) D11.
-- Define the ledger schema, XDG path and permissions, reconciliation rules, and concurrent-write safety.
-- Add `wtg kept list` and `wtg kept forget`, status visibility, and JSON output, and integrate the close-out report into `delete` and `prune` dry-run, confirmation, and summary output.
-- Add tests for a candidate branch that is not checked out, an integrated and pushed branch that is ignored, `delete -D`, a missing ledger, a resolved entry, and a failed ledger write.
-- Document the command, flag, and scenario in the reference and site guides, and add the user-facing change to `CHANGELOG.md` when the feature lands.
+None. Implemented: candidate discovery reuses the ADR 0034 integration checks and ADR 0019 D11 remote check; the ledger lives at `$XDG_STATE_HOME/wtg/kept-branches.yaml` with mode `0600`; `wtg kept list` and `wtg kept forget` plus `wtg status` visibility and JSON output are in place; `delete` and `prune` report and record kept branches, with `--no-record`, and tests cover a non-checked-out candidate, an integrated and pushed branch, `delete -D`, a missing ledger, a resolved entry, and a failed ledger write; the command, flags, and scenario are documented and in `CHANGELOG.md`.

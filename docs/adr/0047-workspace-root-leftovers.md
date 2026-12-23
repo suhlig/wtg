@@ -1,6 +1,6 @@
 # ADR 0047: Consent before deleting leftover files in a workspace root
 
-- Status: Accepted (implementation pending)
+- Status: Accepted (implemented)
 - Date: 2026-12-23
 - Author: Steffen Uhlig
 
@@ -88,8 +88,4 @@ A user can inspect and remove leftover files with ordinary `ls` and `rm`, and re
 
 ## Follow-ups
 
-- Implement pre-flight leftover detection (wtg-owned entries versus user entries), metadata listing, interactive prompt, `--delete-leftovers` on `delete`, `land`, and `prune`, and non-zero exit on refusal; keep all removals inside `trace.FS`.
-- Settle the interactive prompting shape for `prune` without racing parallel deletions, and validate `land --delete-leftovers` alongside `--delete`.
-- Add tests for leftover files (empty and non-empty), directories, symlinks not followed, nested worktree parents not reported, interactive yes and no, non-terminal refusal, `--yes` without the flag still refusing, the flag deleting, dry-run, and summary recording.
-- Update `skills/wtg/SKILL.md`, the affected `site/content/guides/` scenarios, the CLI reference via `tools/gendocs`, and `CHANGELOG.md` under `[Unreleased]`.
-- Add an acceptance scenario for deleting a workspace that has a leftover file in its root.
+None. Implemented: pre-flight leftover detection (wtg-owned entries versus user entries), metadata listing, the interactive prompt, `--delete-leftovers` on `delete`, `land`, and `prune`, and non-zero exit on refusal, with all removals through `trace.FS`; `prune` collects roots with leftovers and asks once before a batch; tests cover leftover files (empty and non-empty), directories, symlinks not followed, nested worktree parents not reported, interactive yes and no, non-terminal refusal, `--yes` without the flag still refusing, the flag deleting, dry-run, and summary recording; `skills/wtg/SKILL.md`, the site guides, the CLI reference, `CHANGELOG.md`, and an acceptance scenario are updated.

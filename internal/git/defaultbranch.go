@@ -49,6 +49,9 @@ type DefaultBranchOptions struct {
 	Refresh bool
 	// Offline skips network queries (remote set-head and ls-remote).
 	Offline bool
+	// NoCache prevents writing a detected value into git config. It is used
+	// by read-only discovery (ADR 0046 D6).
+	NoCache bool
 }
 
 // ResolveDefaultBranch resolves repoPath's default branch in the order fixed by
@@ -99,7 +102,7 @@ func ResolveDefaultBranch(r Runner, repoPath string, opts DefaultBranchOptions) 
 	}
 	// Cache remote-detected values. A local guess is never cached, so an
 	// outage or an unusual local branch layout cannot make a guess permanent.
-	if source == DefaultBranchRemote && stored != branch {
+	if source == DefaultBranchRemote && stored != branch && !opts.NoCache {
 		if err := r.ConfigSet(repoPath, DefaultBranchConfigKey, branch); err != nil {
 			return DefaultBranchInfo{}, fmt.Errorf("cache default branch: %w", err)
 		}

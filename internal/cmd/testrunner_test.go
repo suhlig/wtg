@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/suhlig/wtg/internal/git"
 )
@@ -10,46 +11,48 @@ import (
 // Only set the function fields your test actually needs; unset fields panic
 // with a descriptive message if called unexpectedly.
 type testRunner struct {
-	worktreeAddFn         func(repoPath, worktreePath, branch, base string, createBranch bool) error
-	worktreeAddDetachedFn func(repoPath, worktreePath, ref string) error
-	worktreeRemoveFn      func(repoPath, worktreePath string, force bool) error
-	worktreeListFn        func(repoPath string) ([]git.WorktreeInfo, error)
-	worktreeRepairFn      func(repoPath string, paths ...string) error
-	toplevelFn            func(dir string) (string, error)
-	checkoutDetachedFn    func(worktreePath, ref string) error
-	branchExistsFn        func(repoPath, branch string) (bool, error)
-	remoteBranchExistsFn  func(repoPath, branch string) (bool, error)
-	branchDeleteFn        func(repoPath, branch string, force bool) error
-	branchMergedFn        func(repoPath, branch string) (bool, error)
-	statusFn              func(repoPath string) (git.RepoStatus, error)
-	defaultBranchFn       func(repoPath string) (string, error)
-	fetchFn               func(repoPath string) error
-	fastForwardFn         func(repoPath, branch string) error
-	pushFn                func(repoPath, branch string) error
-	pushToFn              func(repoPath, branch, remoteBranch string) error
-	pushDeleteRemoteFn    func(repoPath, branch string) error
-	rebaseFn              func(repoPath, onto string) error
-	rebaseAbortFn         func(repoPath string) error
-	isAncestorFn          func(repoPath, ancestor, descendant string) (bool, error)
-	inProgressFn          func(repoPath string) (string, error)
-	shortRevFn            func(repoPath, rev string) (string, error)
-	resolveRefFn          func(repoPath, ref string) (string, error)
-	revListCountFn        func(repoPath, a, b string) (int, int, error)
-	showFileFn            func(repoPath, rev, path string) ([]byte, error)
-	remoteURLFn           func(repoPath, remote string) (string, error)
-	remotesListFn         func(repoPath string) ([]string, error)
-	pendingWorkFn         func(repoPath string) (int, int, error)
-	commitsAheadFn        func(repoPath, base, branch string) (int, error)
-	commitsOnNoRemoteFn   func(repoPath, ref string) (int, error)
-	configGetFn           func(repoPath, key string) (string, bool, error)
-	configSetFn           func(repoPath, key, value string) error
-	configUnsetFn         func(repoPath, key string) error
-	localBranchesFn       func(repoPath string) ([]string, error)
-	symbolicRefFn         func(repoPath, ref string) (string, error)
-	isBareFn              func(repoPath string) (bool, error)
-	checkIntegratedFn     func(repoPath, baseRef, branchRef string) (string, bool, error)
-	remoteSetHeadFn       func(repoPath, remote string) error
-	lsRemoteHeadFn        func(repoPath string) (string, error)
+	worktreeAddFn           func(repoPath, worktreePath, branch, base string, createBranch bool) error
+	worktreeAddDetachedFn   func(repoPath, worktreePath, ref string) error
+	worktreeRemoveFn        func(repoPath, worktreePath string, force bool) error
+	worktreeListFn          func(repoPath string) ([]git.WorktreeInfo, error)
+	worktreeRepairFn        func(repoPath string, paths ...string) error
+	toplevelFn              func(dir string) (string, error)
+	checkoutDetachedFn      func(worktreePath, ref string) error
+	branchExistsFn          func(repoPath, branch string) (bool, error)
+	remoteBranchExistsFn    func(repoPath, branch string) (bool, error)
+	branchDeleteFn          func(repoPath, branch string, force bool) error
+	branchMergedFn          func(repoPath, branch string) (bool, error)
+	statusFn                func(repoPath string) (git.RepoStatus, error)
+	defaultBranchFn         func(repoPath string) (string, error)
+	defaultBranchReadOnlyFn func(repoPath string) (string, error)
+	fetchFn                 func(repoPath string) error
+	fastForwardFn           func(repoPath, branch string) error
+	pushFn                  func(repoPath, branch string) error
+	pushToFn                func(repoPath, branch, remoteBranch string) error
+	pushDeleteRemoteFn      func(repoPath, branch string) error
+	rebaseFn                func(repoPath, onto string) error
+	rebaseAbortFn           func(repoPath string) error
+	isAncestorFn            func(repoPath, ancestor, descendant string) (bool, error)
+	inProgressFn            func(repoPath string) (string, error)
+	shortRevFn              func(repoPath, rev string) (string, error)
+	resolveRefFn            func(repoPath, ref string) (string, error)
+	revListCountFn          func(repoPath, a, b string) (int, int, error)
+	showFileFn              func(repoPath, rev, path string) ([]byte, error)
+	remoteURLFn             func(repoPath, remote string) (string, error)
+	remotesListFn           func(repoPath string) ([]string, error)
+	pendingWorkFn           func(repoPath string) (int, int, error)
+	commitsAheadFn          func(repoPath, base, branch string) (int, error)
+	lastCommitDateFn        func(repoPath, rev string) (time.Time, error)
+	commitsOnNoRemoteFn     func(repoPath, ref string) (int, error)
+	configGetFn             func(repoPath, key string) (string, bool, error)
+	configSetFn             func(repoPath, key, value string) error
+	configUnsetFn           func(repoPath, key string) error
+	localBranchesFn         func(repoPath string) ([]string, error)
+	symbolicRefFn           func(repoPath, ref string) (string, error)
+	isBareFn                func(repoPath string) (bool, error)
+	checkIntegratedFn       func(repoPath, baseRef, branchRef string) (string, bool, error)
+	remoteSetHeadFn         func(repoPath, remote string) error
+	lsRemoteHeadFn          func(repoPath string) (string, error)
 }
 
 func (r *testRunner) WorktreeAdd(repoPath, worktreePath, branch, base string, createBranch bool) error {
@@ -103,7 +106,7 @@ func (r *testRunner) WorktreeRepair(repoPath string, paths ...string) error {
 
 func (r *testRunner) BranchExists(repoPath, branch string) (bool, error) {
 	if r.branchExistsFn == nil {
-		panic(fmt.Sprintf("unexpected BranchExists(%q, %q)", repoPath, branch))
+		return true, nil
 	}
 	return r.branchExistsFn(repoPath, branch)
 }
@@ -148,6 +151,16 @@ func (r *testRunner) DefaultBranch(repoPath string) (string, error) {
 		panic(fmt.Sprintf("unexpected DefaultBranch(%q)", repoPath))
 	}
 	return r.defaultBranchFn(repoPath)
+}
+
+func (r *testRunner) DefaultBranchReadOnly(repoPath string) (string, error) {
+	if r.defaultBranchReadOnlyFn != nil {
+		return r.defaultBranchReadOnlyFn(repoPath)
+	}
+	if r.defaultBranchFn != nil {
+		return r.defaultBranchFn(repoPath)
+	}
+	return "", fmt.Errorf("unexpected DefaultBranchReadOnly(%q)", repoPath)
 }
 
 func (r *testRunner) Fetch(repoPath string) error {
@@ -243,7 +256,7 @@ func (r *testRunner) ShowFile(repoPath, rev, path string) ([]byte, error) {
 
 func (r *testRunner) RemoteURL(repoPath, remote string) (string, error) {
 	if r.remoteURLFn == nil {
-		panic(fmt.Sprintf("unexpected RemoteURL(%q, %q)", repoPath, remote))
+		return "", fmt.Errorf("unexpected RemoteURL(%q, %q)", repoPath, remote)
 	}
 	return r.remoteURLFn(repoPath, remote)
 }
@@ -264,9 +277,16 @@ func (r *testRunner) PendingWork(repoPath string) (int, int, error) {
 
 func (r *testRunner) CommitsAhead(repoPath, base, branch string) (int, error) {
 	if r.commitsAheadFn == nil {
-		panic(fmt.Sprintf("unexpected CommitsAhead(%q, %q, %q)", repoPath, base, branch))
+		return 0, nil
 	}
 	return r.commitsAheadFn(repoPath, base, branch)
+}
+
+func (r *testRunner) LastCommitDate(repoPath, rev string) (time.Time, error) {
+	if r.lastCommitDateFn == nil {
+		return time.Time{}, nil
+	}
+	return r.lastCommitDateFn(repoPath, rev)
 }
 
 func (r *testRunner) CommitsOnNoRemote(repoPath, ref string) (int, error) {

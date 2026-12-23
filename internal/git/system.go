@@ -432,6 +432,16 @@ func (r *SystemRunner) DefaultBranch(repoPath string) (string, error) {
 	return info.Branch, nil
 }
 
+// DefaultBranchReadOnly resolves the default branch without writing git config
+// or querying the network (ADR 0046 D6).
+func (r *SystemRunner) DefaultBranchReadOnly(repoPath string) (string, error) {
+	info, err := ResolveDefaultBranch(r, repoPath, DefaultBranchOptions{Offline: true, NoCache: true})
+	if err != nil {
+		return "", err
+	}
+	return info.Branch, nil
+}
+
 // RemoteSetHead asks the remote for its default branch and updates
 // refs/remotes/<remote>/HEAD.
 func (r *SystemRunner) RemoteSetHead(repoPath, remote string) error {
@@ -488,6 +498,19 @@ func (r *SystemRunner) CommitsAhead(repoPath, base, branch string) (int, error) 
 		return 0, fmt.Errorf("parse rev-list count %q: %w", out, err)
 	}
 	return n, nil
+}
+
+// LastCommitDate returns the committer date of rev (git log -1 --format=%cI).
+func (r *SystemRunner) LastCommitDate(repoPath, rev string) (time.Time, error) {
+	out, err := r.run(repoPath, "log", "-1", "--format=%cI", rev)
+	if err != nil {
+		return time.Time{}, err
+	}
+	t, err := time.Parse(time.RFC3339, strings.TrimSpace(out))
+	if err != nil {
+		return time.Time{}, fmt.Errorf("parse commit date %q: %w", out, err)
+	}
+	return t, nil
 }
 
 // CommitsOnNoRemote counts commits reachable from ref that are on no remote.
