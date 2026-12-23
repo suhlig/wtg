@@ -53,6 +53,7 @@ Each decision below has its own record in [`adr/`](adr/), carrying the original 
 | [0043](adr/0043-copy-on-write-seeding.md) | Rejected: copy-on-write seeding of explicitly listed ignored files; not needed |
 | [0044](adr/0044-workspace-vars-and-markers.md) | Rejected: user-local workspace variables and markers; use `gh` if needed (the state-store move lives in ADR 0045) |
 | [0045](adr/0045-state-lives-with-the-workspace.md) | Accepted (high priority): move the authoritative workspace state to `<workspace>/.wtg/state.yaml`, keep a regenerable XDG index as a cache, and amend ADR 0004 |
+| [0046](adr/0046-workspace-close-out-guard.md) | Accepted (implementation pending): warn about and record local branches that are neither integrated into their base nor on a remote before deleting or pruning a workspace |
 
 ## Open work
 
@@ -65,4 +66,5 @@ Work a decision deliberately left out, collected in one place instead of buried 
 - **External link check** in the Pages workflow, which Zola's `check` used to do ([ADR 0028](adr/0028-hugo-docs-site-generator.md) D5, Follow-ups).
 - **Internal anchor check** in the link render hook, if more pages link to anchors ([ADR 0028](adr/0028-hugo-docs-site-generator.md), Follow-ups).
 - **Drop the `gorilla/websocket` pin** in `go.mod` once Hugo requires a fixed version ([ADR 0028](adr/0028-hugo-docs-site-generator.md) D3).
+- **Workspace close-out guard and kept-branch ledger** ([ADR 0046](adr/0046-workspace-close-out-guard.md)).
 
