@@ -62,6 +62,10 @@ type Runner interface {
 	WorktreeRemove(repoPath, worktreePath string, force bool) error
 	WorktreeList(repoPath string) ([]WorktreeInfo, error)
 	WorktreeRepair(repoPath string, paths ...string) error // ErrRepairUnsupported on git < 2.29
+	// WorktreePrune drops stale worktree metadata for worktree directories
+	// that no longer exist (git worktree prune). wtg delete uses it when a
+	// worktree directory was removed outside wtg.
+	WorktreePrune(repoPath string) error
 	// Toplevel returns the absolute path of the worktree root containing dir
 	// (git rev-parse --show-toplevel). It is how "." finds the repo the current
 	// directory is in (ADR 0025 D2).

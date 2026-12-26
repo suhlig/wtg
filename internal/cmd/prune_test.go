@@ -325,7 +325,12 @@ func TestRunSpacePrune_DeclinedPromptExitsNonZero(t *testing.T) {
 	makePruneSpace(t, "feat", spacesRoot, 48*time.Hour, repoRoot, "api")
 	r := pruneRunner(true, "branch is an ancestor of base")
 	// A warning discovered during deletion (here, delete's own refusal) turns
-	// a candidate into a kept warning and a non-zero exit.
+	// a candidate into a kept warning and a non-zero exit. The worktree
+	// directory exists; removal fails for another reason.
+	sp := makePruneSpace(t, "feat", spacesRoot, 48*time.Hour, repoRoot, "api")
+	if err := os.MkdirAll(filepath.Join(sp.Path, "api"), 0o755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
 	r.worktreeRemoveFn = func(string, string, bool) error { return errors.New("cannot remove worktree") }
 
 	var out bytes.Buffer

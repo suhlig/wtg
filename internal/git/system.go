@@ -309,6 +309,11 @@ func (r *SystemRunner) WorktreeRepair(repoPath string, paths ...string) error {
 	return nil
 }
 
+func (r *SystemRunner) WorktreePrune(repoPath string) error {
+	_, err := r.run(repoPath, "worktree", "prune")
+	return err
+}
+
 // --- Branches ---
 
 func (r *SystemRunner) BranchExists(repoPath, branch string) (bool, error) {

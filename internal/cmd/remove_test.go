@@ -480,6 +480,11 @@ func TestRunSpaceRemove_WorktreeRemoveError_StatePreserved(t *testing.T) {
 	spacePath := t.TempDir()
 	makeSpace(t, "feat", "feat", spacePath, []string{"api", "frontend"}, root)
 
+	// The worktree exists; removal fails although the directory is there, so
+	// the missing-worktree fallback must not kick in.
+	if err := os.MkdirAll(filepath.Join(spacePath, "frontend"), 0o755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
 	r := removeRunner(cleanStatus)
 	r.worktreeRemoveFn = func(_, _ string, _ bool) error {
 		return fmt.Errorf("locked worktree")
@@ -508,6 +513,13 @@ func TestRunSpaceRemove_PartialWorktreeFailure_StatePreserved(t *testing.T) {
 
 	callCount := 0
 	r := removeRunner(cleanStatus)
+	// The worktrees exist; the second removal fails although the directory is
+	// there, so the missing-worktree fallback must not kick in.
+	for _, name := range []string{"frontend", "infra"} {
+		if err := os.MkdirAll(filepath.Join(spacePath, name), 0o755); err != nil {
+			t.Fatalf("MkdirAll: %v", err)
+		}
+	}
 	r.worktreeRemoveFn = func(_, _ string, _ bool) error {
 		callCount++
 		if callCount == 2 {

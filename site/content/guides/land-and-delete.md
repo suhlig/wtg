@@ -54,6 +54,12 @@ Once changes are landed, delete the workspace and remove the feature branches:
 
 `wtg delete` checks for uncommitted changes, unpushed commits, and modified secrets before removing anything.
 
+### When a worktree directory is already gone
+
+If a worktree directory was removed outside wtg — by hand, or by a tool that cleaned up — `wtg delete` does not fail: it reports the missing directory, prunes the stale worktree metadata in the main clone, and removes the workspace as usual.
+
+{{< transcript id="delete-missing-worktree" step="1" >}}
+
 ### What you have now
 
 Your feature changes are safely integrated upstream and your workspace directories and worktrees have been cleaned up.

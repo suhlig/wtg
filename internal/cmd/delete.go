@@ -210,7 +210,13 @@ func RunSpaceDelete(ctx context.Context, cfg *config.Config, runner git.Runner, 
 			defer wg.Done()
 			st, err := runner.Status(r.WorktreePath)
 			if err != nil {
-				return // worktree may have been externally deleted; skip
+				// A worktree directory that was removed outside wtg cannot be
+				// inspected; report it so the confirmation and the removal loop
+				// below explain what happened instead of failing abruptly.
+				if _, statErr := os.Stat(r.WorktreePath); errors.Is(statErr, fs.ErrNotExist) {
+					warnResults[i] = warnResult{msgs: []string{fmt.Sprintf("%s: worktree directory is missing", r.Name)}}
+				}
+				return
 			}
 			var msgs []string
 			if len(st.Files) > 0 {
