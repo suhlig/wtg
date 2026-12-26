@@ -31,6 +31,10 @@ func StatusCommand(runner git.Runner, fsys ...trace.FS) *cli.Command {
 then per-repo status for every workspace. The workspace containing the current
 directory is shown first.
 
+Each workspace repo row shows whether its branch is publishable: "no remote"
+when the repo has no remote configured, "not pushed" when a remote exists but
+the branch has no upstream, otherwise ahead/behind counts against upstream.
+
 Pass one or more workspace names to show those workspaces explicitly.
 Use --long (-l) to expand each dirty repo with its individual file changes.
 A workspace argument of "." means the workspace containing the current
@@ -160,9 +164,13 @@ type workspaceRepoJSON struct {
 	Untracked    int    `json:"untracked"`
 	Ahead        int    `json:"ahead"`
 	Behind       int    `json:"behind"`
-	ReadOnly     bool   `json:"read_only"`
-	Ref          string `json:"ref,omitempty"`
-	Error        string `json:"error,omitempty"`
+	// RemoteState describes how publishable the branch is: "none" (no remote
+	// configured), "unpushed" (no upstream), or "pushed". Empty for read-only
+	// members and when status is unavailable.
+	RemoteState string `json:"remote_state,omitempty"`
+	ReadOnly    bool   `json:"read_only"`
+	Ref         string `json:"ref,omitempty"`
+	Error       string `json:"error,omitempty"`
 }
 
 // workspaceStatusJSON is one workspace in the status JSON document.
@@ -225,6 +233,17 @@ func buildWorkspaceStatusJSON(runner git.Runner, sp *state.Space, attention *[]s
 			j.Clean = &clean
 			j.Modified, j.Untracked = modified, untracked
 			j.Ahead, j.Behind = rs.st.Ahead, rs.st.Behind
+			if !rs.entry.ReadOnly {
+				switch {
+				case !rs.remotesOK:
+				case len(rs.remotes) == 0:
+					j.RemoteState = "none"
+				case rs.st.Upstream == "":
+					j.RemoteState = "unpushed"
+				default:
+					j.RemoteState = "pushed"
+				}
+			}
 			if modified+untracked > 0 {
 				*attention = append(*attention, fmt.Sprintf("%s/%s: uncommitted changes", sp.Name, rs.entry.Name))
 			}
@@ -354,9 +373,11 @@ func spaceContainingCWD(spaces []*state.Space) *state.Space {
 
 // repoStatusResult holds the git status (or error) for one worktree.
 type repoStatusResult struct {
-	entry state.RepoEntry
-	st    git.RepoStatus
-	err   error
+	entry     state.RepoEntry
+	st        git.RepoStatus
+	remotes   []string // configured remote names; nil unless remotesOK
+	remotesOK bool     // false when the remote list could not be read
+	err       error
 }
 
 // collectSpaceRepos gathers status for each non-symlink repo in a space.
@@ -370,7 +391,16 @@ func collectSpaceRepos(runner git.Runner, sp *state.Space) []repoStatusResult {
 		}
 		g.Go(func() error {
 			st, err := runner.Status(r.WorktreePath)
-			results[i] = repoStatusResult{entry: r, st: st, err: err}
+			rs := repoStatusResult{entry: r, st: st, err: err}
+			// The remote list is what lets the space view say "no remote"
+			// or "not pushed" instead of the ambiguous "(local)" (issue #8).
+			// On failure it degrades to the upstream-based rendering.
+			if err == nil {
+				if names, rerr := runner.Remotes(r.WorktreePath); rerr == nil {
+					rs.remotes, rs.remotesOK = names, true
+				}
+			}
+			results[i] = rs
 			return nil
 		})
 	}
@@ -405,7 +435,7 @@ func printSpaceDetail(runner git.Runner, sp *state.Space, detailed bool, out io.
 			tbl.Row(append([]string{"  " + rs.entry.Name}, readOnlyStatusCols(rs.entry, rs.st, rs.err)...)...)
 			continue
 		}
-		tbl.Row(append([]string{"  " + rs.entry.Name}, worktreeStatusCols(rs.st, rs.err, sp.Branch)...)...)
+		tbl.Row(append([]string{"  " + rs.entry.Name}, worktreeStatusCols(rs.st, rs.err, sp.Branch, rs.remotes, rs.remotesOK)...)...)
 	}
 	tbl.Flush()
 
@@ -483,15 +513,34 @@ func readOnlyRefCol(e state.RepoEntry) string {
 	return ui.Muted.Render(ui.SymReadOnly + " read-only @ " + ref)
 }
 
-// worktreeStatusCols returns the branch, status, and ahead/behind columns for
+// worktreeStatusCols returns the branch, status, and publish-state columns for
 // one worktree row. The expected branch is the space's branch.
-func worktreeStatusCols(st git.RepoStatus, err error, spaceBranch string) []string {
+func worktreeStatusCols(st git.RepoStatus, err error, spaceBranch string, remotes []string, remotesOK bool) []string {
 	if err != nil {
 		return []string{ui.Fail.Render(ui.SymFail + " " + err.Error())}
 	}
 	return []string{
 		branchCol(st.Branch, spaceBranch),
 		statusCol(st.Files),
-		aheadBehindCol(st.Ahead, st.Behind, st.Upstream != ""),
+		publishCol(st, remotes, remotesOK),
+	}
+}
+
+// publishCol renders how publishable the worktree's branch is (issue #8):
+// "no remote" when the repo has no remote configured, "not pushed" when a
+// remote exists but the branch has no upstream, otherwise the ahead/behind
+// rendering. An unreadable remote list degrades to the upstream-based
+// rendering. This replaces the ambiguous "(local)" in the space view, so
+// `wtg land` and `wtg delete` surprises are predictable.
+func publishCol(st git.RepoStatus, remotes []string, remotesOK bool) string {
+	switch {
+	case !remotesOK:
+		return aheadBehindCol(st.Ahead, st.Behind, st.Upstream != "")
+	case len(remotes) == 0:
+		return ui.Muted.Render("no remote")
+	case st.Upstream == "":
+		return ui.Muted.Render("not pushed")
+	default:
+		return aheadBehindCol(st.Ahead, st.Behind, true)
 	}
 }

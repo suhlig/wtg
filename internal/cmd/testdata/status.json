@@ -48,6 +48,7 @@
           "untracked": 0,
           "ahead": 2,
           "behind": 0,
+          "remote_state": "pushed",
           "read_only": false
         },
         {

@@ -233,6 +233,10 @@ Without arguments, shows a combined view: main repo clone status at the top,
 then per-repo status for every workspace. The workspace containing the current
 directory is shown first.
 
+Each workspace repo row shows whether its branch is publishable: "no remote"
+when the repo has no remote configured, "not pushed" when a remote exists but
+the branch has no upstream, otherwise ahead/behind counts against upstream.
+
 Pass one or more workspace names to show those workspaces explicitly.
 Use --long (-l) to expand each dirty repo with its individual file changes.
 A workspace argument of "." means the workspace containing the current

@@ -18,6 +18,10 @@ Your feature is finished and tested. This guide explains how to preview and land
 
 Set per-repository strategies using git config `git config wtg.landStrategy merge` or pass `--strategy <merge|pr>` on the command line.
 
+Before landing, check whether each repo's branch can be published at all. In the workspace status, the third column says how: `no remote` means the repo has no remote configured, so `wtg land` cannot publish it; `not pushed` means the branch was never pushed to its remote; otherwise the column shows the ahead/behind counts against upstream.
+
+{{< transcript id="local-only-repo" step="1" >}}
+
 ## 1. Previewing with `--dry-run`
 
 Preview the landing plan without making any remote mutations:

@@ -143,6 +143,57 @@ func TestStatusJSON_NamedWorkspace(t *testing.T) {
 	}
 }
 
+func TestStatusJSON_RemoteState(t *testing.T) {
+	isolateState(t)
+	root := t.TempDir()
+	sp := &state.Space{
+		Name:      "feat",
+		Branch:    "geoff/feat",
+		Path:      filepath.Join(root, "spaces", "feat"),
+		CreatedAt: time.Now(),
+	}
+	for _, n := range []string{"none", "unpushed", "pushed"} {
+		sp.Repos = append(sp.Repos, state.RepoEntry{
+			Name:         n,
+			RepoPath:     filepath.Join(root, n),
+			WorktreePath: filepath.Join(sp.Path, n),
+		})
+	}
+	if err := state.Save(sp); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+
+	r := &testRunner{
+		statusFn: func(p string) (git.RepoStatus, error) {
+			if filepath.Base(p) == "pushed" {
+				return git.RepoStatus{Branch: "geoff/feat", Upstream: "origin/geoff/feat"}, nil
+			}
+			return git.RepoStatus{Branch: "geoff/feat"}, nil
+		},
+		remotesListFn: func(p string) ([]string, error) {
+			if filepath.Base(p) == "none" {
+				return nil, nil
+			}
+			return []string{"origin"}, nil
+		},
+	}
+
+	var out bytes.Buffer
+	if err := RunStatusJSON(nil, r, []string{"feat"}, &out); err != nil {
+		t.Fatalf("RunStatusJSON: %v", err)
+	}
+	var doc statusOutputJSON
+	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+		t.Fatalf("decode JSON: %v\n%s", err, out.String())
+	}
+	want := map[string]string{"none": "none", "unpushed": "unpushed", "pushed": "pushed"}
+	for _, rep := range doc.Workspaces[0].Repos {
+		if rep.RemoteState != want[rep.Name] {
+			t.Errorf("repo %s remote_state = %q, want %q", rep.Name, rep.RemoteState, want[rep.Name])
+		}
+	}
+}
+
 func TestRepoStatusJSON_Golden(t *testing.T) {
 	root := t.TempDir()
 	apiPath := makeRepo(t, root, "api")

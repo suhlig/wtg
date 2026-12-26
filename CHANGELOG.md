@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `wtg status`'s workspace view distinguishes publishability per repo: `no remote` when the repo has no remote configured, `not pushed` when a remote exists but the branch has no upstream, otherwise the ahead/behind counts; this replaces the ambiguous `(local)` there. `wtg status --format=json` carries the same state as `remote_state` (`none`, `unpushed`, `pushed`) on each workspace repo
+
 ### Fixed
 
 - `wtg delete` and `wtg remove` no longer abort when a worktree directory was already removed outside wtg: the stale worktree metadata is pruned in the main clone, the missing directory is reported as a pre-flight warning routed through the confirmation prompt, and the workspace is cleaned up as usual

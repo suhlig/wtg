@@ -52,6 +52,7 @@ Workspace repo object:
 | `untracked` | integer | untracked files |
 | `ahead` | integer | commits ahead of upstream |
 | `behind` | integer | commits behind upstream |
+| `remote_state` | string | `none` (no remote configured), `unpushed` (no upstream), or `pushed`; omitted for read-only members and when status failed |
 | `read_only` | boolean | true for a read-only member |
 | `ref` | string | pinned/followed ref for a read-only member; omitted when absent |
 | `error` | string | status failure message; omitted on success |

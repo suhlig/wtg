@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -262,5 +263,78 @@ func TestRunStatus_Detailed_CleanRepo_NoFileLines(t *testing.T) {
 	// Expect: 1 header line + 1 repo row = 2 lines total.
 	if len(lines) != 2 {
 		t.Errorf("clean repo in detailed mode should produce 2 lines, got %d:\n%s", len(lines), out.String())
+	}
+}
+
+// --- remote and pushed state in the space view (issue #8) ---
+
+func TestRunStatus_NoRemote_ShowsNoRemote(t *testing.T) {
+	isolateState(t)
+	sp := t.TempDir()
+	makeSpace(t, "feat", "geoff/feat", sp, []string{"api"}, "/repos")
+
+	r := &testRunner{
+		statusFn:      alwaysStatus(git.RepoStatus{Branch: "geoff/feat"}),
+		remotesListFn: func(string) ([]string, error) { return nil, nil },
+	}
+	var out bytes.Buffer
+	if err := RunSpaceStatus(r, []string{"feat"}, false, &out); err != nil {
+		t.Fatalf("RunStatus: %v", err)
+	}
+	if !strings.Contains(out.String(), "no remote") {
+		t.Errorf("expected 'no remote' in the space view: %q", out.String())
+	}
+	if strings.Contains(out.String(), "(local)") {
+		t.Errorf("the ambiguous '(local)' must not appear in the space view: %q", out.String())
+	}
+}
+
+func TestRunStatus_UnpushedBranch_ShowsNotPushed(t *testing.T) {
+	isolateState(t)
+	sp := t.TempDir()
+	makeSpace(t, "feat", "geoff/feat", sp, []string{"api"}, "/repos")
+
+	// The testRunner default lists one remote ("origin"); the branch has no
+	// upstream, so it was never pushed.
+	r := &testRunner{statusFn: alwaysStatus(git.RepoStatus{Branch: "geoff/feat"})}
+	var out bytes.Buffer
+	if err := RunSpaceStatus(r, []string{"feat"}, false, &out); err != nil {
+		t.Fatalf("RunStatus: %v", err)
+	}
+	if !strings.Contains(out.String(), "not pushed") {
+		t.Errorf("expected 'not pushed' in the space view: %q", out.String())
+	}
+}
+
+func TestRunStatus_PushedBranch_ShowsAhead(t *testing.T) {
+	isolateState(t)
+	sp := t.TempDir()
+	makeSpace(t, "feat", "geoff/feat", sp, []string{"api"}, "/repos")
+
+	r := &testRunner{statusFn: alwaysStatus(git.RepoStatus{Branch: "geoff/feat", Upstream: "origin/geoff/feat", Ahead: 1})}
+	var out bytes.Buffer
+	if err := RunSpaceStatus(r, []string{"feat"}, false, &out); err != nil {
+		t.Fatalf("RunStatus: %v", err)
+	}
+	if !strings.Contains(out.String(), "↑1") {
+		t.Errorf("expected the ahead marker in the space view: %q", out.String())
+	}
+}
+
+func TestRunStatus_RemotesError_FallsBackToLocal(t *testing.T) {
+	isolateState(t)
+	sp := t.TempDir()
+	makeSpace(t, "feat", "geoff/feat", sp, []string{"api"}, "/repos")
+
+	r := &testRunner{
+		statusFn:      alwaysStatus(git.RepoStatus{Branch: "geoff/feat"}),
+		remotesListFn: func(string) ([]string, error) { return nil, errors.New("boom") },
+	}
+	var out bytes.Buffer
+	if err := RunSpaceStatus(r, []string{"feat"}, false, &out); err != nil {
+		t.Fatalf("RunStatus: %v", err)
+	}
+	if !strings.Contains(out.String(), "(local)") {
+		t.Errorf("an unreadable remote list should degrade to '(local)': %q", out.String())
 	}
 }
