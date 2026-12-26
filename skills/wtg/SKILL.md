@@ -42,4 +42,12 @@ Before `wtg delete` or `wtg prune` removes a workspace, it reports any local bra
 
 Anything in a workspace root that wtg did not create is a leftover entry. If wtg lists leftovers and refuses to remove the root, present the list to the owner and ask whether to delete them. Never move, rename, or delete files outside the repositories, and never remove the workspace root with your own tools. Only after the owner agrees, rerun with `--delete-leftovers`; `--yes` does not imply it.
 
+## Lifecycle
+
+The workspace is disposable; the branch is the durable unit. Treat landing as terminal for the workspace: when the owner says "land it", run `wtg land --delete` without asking — do not keep a landed workspace around unless the owner says work is continuing. If nothing needs landing, the space and any leftover integrated branches are still cleaned up: `wtg land --delete` handles that in one step.
+
+Branch fate is prune's decision, not land's: `wtg prune --check-pr --delete-branch` removes workspaces whose branches are integrated (locally, or via a merged PR) and deletes their branches, refusing unmerged, unpushed, or unclean workspaces. Never delete branches by hand or with `-D`.
+
+Review feedback after a land: open a new workspace on the same branch with `wtg new <space> --branch <branch>` — an existing branch is checked out as-is, no reset or rebase.
+
 Repo upkeep runs against your main clones, not worktrees: `wtg repo status` and `wtg repo sync` inspect and update them, `wtg repo default-branch [<repo>...]` shows each clone's base branch and stores an override with `--set <branch>` (or clears it with `--clear`), and `wtg repo archive <repo> [--remote]` retires a finished repo by moving its clone into `archive.root_dir` — adding `--remote` also archives it on GitHub via the `gh` CLI. `wtg repo unarchive <repo> [--remote]` reverses it, restoring the clone to its original location.
