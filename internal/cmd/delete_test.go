@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -418,6 +419,13 @@ func TestRunSpaceDelete_PartialFailure_StatePreserved(t *testing.T) {
 
 	callCount := 0
 	r := deleteRunner(cleanStatus)
+	// The worktrees exist; the second removal fails although the directory is
+	// there, so the missing-worktree fallback must not kick in.
+	for _, name := range []string{"api", "frontend"} {
+		if err := os.MkdirAll(filepath.Join(spacePath, name), 0o755); err != nil {
+			t.Fatalf("MkdirAll: %v", err)
+		}
+	}
 	r.worktreeRemoveFn = func(_, _ string, _ bool) error {
 		callCount++
 		if callCount == 2 {
@@ -484,15 +492,21 @@ func TestRunSpaceDelete_MixedDirtyClean_PromptFires(t *testing.T) {
 }
 
 func TestRunSpaceDelete_StatusError_SkippedSilently(t *testing.T) {
-	// Status fails (e.g. worktree externally deleted) — no prompt, delete proceeds.
+	// A status error that is not a missing worktree (e.g. a git hiccup) is
+	// skipped silently: no warning, no prompt, delete proceeds. A missing
+	// worktree directory is reported instead — see the MissingWorktree tests.
 	isolateState(t)
 	root := t.TempDir()
 	spacePath := t.TempDir()
 	makeSpace(t, "feat", "feat", spacePath, []string{"api"}, root)
+	if err := os.MkdirAll(filepath.Join(spacePath, "api"), 0o755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
 
 	r := &testRunner{
-		statusFn:         func(_ string) (git.RepoStatus, error) { return git.RepoStatus{}, fmt.Errorf("no such path") },
-		worktreeRemoveFn: func(_, _ string, _ bool) error { return nil },
+		statusFn: func(_ string) (git.RepoStatus, error) { return git.RepoStatus{}, fmt.Errorf("no such path") },
+		// A successful removal also removes the directory, as git does.
+		worktreeRemoveFn: func(_, worktreePath string, _ bool) error { return os.RemoveAll(worktreePath) },
 	}
 
 	var out bytes.Buffer
@@ -598,6 +612,11 @@ func TestRunSpaceDelete_WorktreeRemoveError_StatePreserved(t *testing.T) {
 	spacePath := t.TempDir()
 	makeSpace(t, "feat", "feat", spacePath, []string{"api"}, root)
 
+	// The worktree exists; removal fails although the directory is there, so
+	// the missing-worktree fallback must not kick in.
+	if err := os.MkdirAll(filepath.Join(spacePath, "api"), 0o755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
 	r := deleteRunner(cleanStatus)
 	r.worktreeRemoveFn = func(_, _ string, _ bool) error {
 		return fmt.Errorf("locked worktree")
@@ -831,5 +850,110 @@ func TestRunSpaceDelete_ForceBranchSkipsPRLookup(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "branch deleted") {
 		t.Errorf("-D deletes the branch, got %q", out.String())
+	}
+}
+
+// --- worktree directory removed outside wtg ---
+
+// git's error when asked to remove a worktree whose directory is gone.
+var errNotAWorkingTree = errors.New("git worktree remove: exit 128: fatal: '<path>' is not a working tree")
+
+func missingWorktreeRunner() *testRunner {
+	r := deleteRunner(func(string) (git.RepoStatus, error) {
+		return git.RepoStatus{}, errors.New("cannot change to '<path>': No such file or directory")
+	})
+	r.localBranchesFn = func(string) ([]string, error) { return nil, errors.New("not a working tree") }
+	r.worktreeRemoveFn = func(_, _ string, _ bool) error { return errNotAWorkingTree }
+	return r
+}
+
+func TestRunSpaceDelete_MissingWorktree_PruneAndContinue(t *testing.T) {
+	isolateState(t)
+	spacePath := t.TempDir()
+	makeSpace(t, "feat", "feat", spacePath, []string{"api"}, t.TempDir())
+	// makeSpace does not create worktree directories; the missing dir is the scenario.
+
+	var pruned bool
+	r := missingWorktreeRunner()
+	r.worktreePruneFn = func(string) error { pruned = true; return nil }
+
+	var out bytes.Buffer
+	if err := RunSpaceDelete(t.Context(), &config.Config{}, r, nil, SpaceDeleteArgs{Name: "feat", Yes: true}, &bytes.Buffer{}, &out); err != nil {
+		t.Fatalf("RunSpaceDelete: %v", err)
+	}
+	if !pruned {
+		t.Error("stale worktree metadata must be pruned")
+	}
+	if !strings.Contains(out.String(), "worktree already gone (metadata pruned)") {
+		t.Errorf("expected the pruned-worktree outcome, got %q", out.String())
+	}
+	if !strings.Contains(out.String(), "worktree directory is missing") {
+		t.Errorf("expected the pre-flight warning, got %q", out.String())
+	}
+	if _, err := state.Load("feat"); err == nil {
+		t.Error("state should be deleted after a successful delete")
+	}
+}
+
+func TestRunSpaceDelete_MissingWorktree_DeletesBranch(t *testing.T) {
+	isolateState(t)
+	repoRoot := t.TempDir()
+	makeSpace(t, "feat", "feat", t.TempDir(), []string{"api"}, repoRoot)
+
+	r := missingWorktreeRunner()
+	r.worktreePruneFn = func(string) error { return nil }
+	r.commitsOnNoRemoteFn = func(_, _ string) (int, error) { return 0, nil }
+	var deletedBranch bool
+	r.branchDeleteFn = func(_, _ string, _ bool) error { deletedBranch = true; return nil }
+
+	var out bytes.Buffer
+	if err := RunSpaceDelete(t.Context(), &config.Config{}, r, nil, SpaceDeleteArgs{Name: "feat", DeleteBranch: true, Yes: true}, &bytes.Buffer{}, &out); err != nil {
+		t.Fatalf("RunSpaceDelete: %v", err)
+	}
+	if !deletedBranch {
+		t.Error("-d should still delete the branch in the main clone")
+	}
+	if !strings.Contains(out.String(), "worktree already gone (metadata pruned), branch deleted") {
+		t.Errorf("unexpected message: %q", out.String())
+	}
+}
+
+func TestRunSpaceDelete_MissingWorktree_PruneFails(t *testing.T) {
+	isolateState(t)
+	makeSpace(t, "feat", "feat", t.TempDir(), []string{"api"}, t.TempDir())
+
+	r := missingWorktreeRunner()
+	r.worktreePruneFn = func(string) error { return errors.New("prune refused") }
+
+	var out bytes.Buffer
+	err := RunSpaceDelete(t.Context(), &config.Config{}, r, nil, SpaceDeleteArgs{Name: "feat", Yes: true}, &bytes.Buffer{}, &out)
+	if err == nil || !strings.Contains(err.Error(), "could not be removed") {
+		t.Fatalf("a failed prune must keep the state, got %v", err)
+	}
+	if !strings.Contains(out.String(), "prune worktree metadata") {
+		t.Errorf("expected the prune failure, got %q", out.String())
+	}
+	if _, err := state.Load("feat"); err != nil {
+		t.Error("state must be preserved when the worktree cannot be cleared")
+	}
+}
+
+func TestRunSpaceDelete_MissingWorktree_DryRun(t *testing.T) {
+	isolateState(t)
+	makeSpace(t, "feat", "feat", t.TempDir(), []string{"api"}, t.TempDir())
+
+	r := missingWorktreeRunner()
+	r.worktreePruneFn = func(string) error { return nil }
+	fs := trace.NewOsFS(trace.NewRecorder(true))
+
+	var out bytes.Buffer
+	if err := RunSpaceDelete(t.Context(), &config.Config{}, r, nil, SpaceDeleteArgs{Name: "feat", Yes: true}, &bytes.Buffer{}, &out, fs); err != nil {
+		t.Fatalf("RunSpaceDelete: %v", err)
+	}
+	if !strings.Contains(out.String(), "would prune worktree metadata") {
+		t.Errorf("expected plan wording, got %q", out.String())
+	}
+	if _, err := state.Load("feat"); err != nil {
+		t.Error("state should still exist after dry-run delete")
 	}
 }

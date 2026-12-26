@@ -14,6 +14,7 @@ type testRunner struct {
 	worktreeAddFn           func(repoPath, worktreePath, branch, base string, createBranch bool) error
 	worktreeAddDetachedFn   func(repoPath, worktreePath, ref string) error
 	worktreeRemoveFn        func(repoPath, worktreePath string, force bool) error
+	worktreePruneFn         func(repoPath string) error
 	worktreeListFn          func(repoPath string) ([]git.WorktreeInfo, error)
 	worktreeRepairFn        func(repoPath string, paths ...string) error
 	toplevelFn              func(dir string) (string, error)
@@ -67,6 +68,13 @@ func (r *testRunner) WorktreeRemove(repoPath, worktreePath string, force bool) e
 		panic(fmt.Sprintf("unexpected WorktreeRemove(%q, %q, %v)", repoPath, worktreePath, force))
 	}
 	return r.worktreeRemoveFn(repoPath, worktreePath, force)
+}
+
+func (r *testRunner) WorktreePrune(repoPath string) error {
+	if r.worktreePruneFn == nil {
+		panic(fmt.Sprintf("unexpected WorktreePrune(%q)", repoPath))
+	}
+	return r.worktreePruneFn(repoPath)
 }
 
 func (r *testRunner) WorktreeAddDetached(repoPath, worktreePath, ref string) error {

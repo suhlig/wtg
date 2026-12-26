@@ -661,11 +661,21 @@ func deleteOne(runner git.Runner, r state.RepoEntry, branch string, deleteBranch
 		}
 		return done("symlink removed", "would remove symlink")
 	}
+	// A worktree directory that was removed outside wtg cannot be removed by
+	// git. When the path is gone, prune the stale worktree metadata and treat
+	// the worktree as already removed; any other failure keeps the state.
+	removedMsg, removedPlan := "worktree removed", "would remove worktree"
 	if err := runner.WorktreeRemove(r.RepoPath, r.WorktreePath, force); err != nil {
-		return ui.SymFail, fmt.Sprintf("remove worktree: %v", err)
+		if _, statErr := os.Stat(r.WorktreePath); !errors.Is(statErr, fs.ErrNotExist) {
+			return ui.SymFail, fmt.Sprintf("remove worktree: %v", err)
+		}
+		if err := runner.WorktreePrune(r.RepoPath); err != nil {
+			return ui.SymFail, fmt.Sprintf("prune worktree metadata: %v", err)
+		}
+		removedMsg, removedPlan = "worktree already gone (metadata pruned)", "would prune worktree metadata"
 	}
 	if r.ReadOnly || (!deleteBranch && !forceBranch) {
-		return done("worktree removed", "would remove worktree")
+		return done(removedMsg, removedPlan)
 	}
 	// -d means "no commit exists only on this branch" (ADR 0019 D11, Q1). git
 	// branch -d judges against the upstream, which is stale after a merge-landing
@@ -688,7 +698,7 @@ func deleteOne(runner git.Runner, r state.RepoEntry, branch string, deleteBranch
 	if err := runner.BranchDelete(r.RepoPath, branch, forceDelete); err != nil {
 		return ui.SymWarn, fmt.Sprintf("worktree removed, branch not deleted: %v", err)
 	}
-	msg, planMsg := "worktree removed, branch deleted", "would remove worktree and delete branch"
+	msg, planMsg := removedMsg+", branch deleted", removedPlan+" and delete branch"
 	if landedPR != "" {
 		msg += " (PR " + landedPR + " merged)"
 		planMsg += " (PR " + landedPR + " merged)"

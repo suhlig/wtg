@@ -120,6 +120,48 @@ func TestWorktreeRemove(t *testing.T) {
 	}
 }
 
+func TestWorktreePrune(t *testing.T) {
+	t.Parallel()
+	repo := testhelper.Init(t)
+	r := runner()
+
+	wtPath := filepath.Join(t.TempDir(), "wt")
+	if err := r.WorktreeAdd(repo.Path, wtPath, "feature", "", true); err != nil {
+		t.Fatalf("WorktreeAdd: %v", err)
+	}
+	if err := os.RemoveAll(wtPath); err != nil {
+		t.Fatalf("RemoveAll: %v", err)
+	}
+
+	infos, err := r.WorktreeList(repo.Path)
+	if err != nil {
+		t.Fatalf("WorktreeList: %v", err)
+	}
+	var listedBefore bool
+	for _, info := range infos {
+		if info.Path == wtPath {
+			listedBefore = true
+		}
+	}
+	if !listedBefore {
+		t.Error("stale worktree metadata should be listed before the prune")
+	}
+
+	if err := r.WorktreePrune(repo.Path); err != nil {
+		t.Fatalf("WorktreePrune: %v", err)
+	}
+
+	infos, err = r.WorktreeList(repo.Path)
+	if err != nil {
+		t.Fatalf("WorktreeList: %v", err)
+	}
+	for _, info := range infos {
+		if info.Path == wtPath {
+			t.Error("stale worktree metadata still listed after prune")
+		}
+	}
+}
+
 func TestWorktreeRemove_Force(t *testing.T) {
 	t.Parallel()
 	repo := testhelper.Init(t)

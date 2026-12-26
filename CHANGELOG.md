@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `wtg delete` and `wtg remove` no longer abort when a worktree directory was already removed outside wtg: the stale worktree metadata is pruned in the main clone, the missing directory is reported as a pre-flight warning routed through the confirmation prompt, and the workspace is cleaned up as usual
 - `wtg state forget` removes the stale legacy state file of a workspace whose directory was hand-deleted, so the workspace stops being discovered after the documented cleanup; `wtg status` reports such a workspace as missing instead of listing it, and `forget` points at `wtg state migrate` when it keeps the legacy file of a workspace that still exists
 
 ## [1.13.0] - 2026-12-23
