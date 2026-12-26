@@ -637,6 +637,14 @@ func ListEntries() ([]Entry, error) {
 		if readErr != nil {
 			return nil, readErr
 		}
+		// A legacy file for a workspace whose directory was removed outside wtg
+		// must not come back as a discoverable workspace (ADR 0045 D4).
+		if info, statErr := os.Stat(sp.Path); statErr != nil || !info.IsDir() {
+			if err := add(Entry{Name: name, Path: sp.Path, Missing: MissingDirectory, Source: "legacy"}, false); err != nil {
+				return nil, err
+			}
+			continue
+		}
 		if err := add(Entry{Name: name, Path: sp.Path, Space: sp, Source: "legacy"}, false); err != nil {
 			return nil, err
 		}
@@ -766,10 +774,54 @@ func Reindex(fsys ...trace.FS) (int, error) {
 	return len(idx.Workspaces), nil
 }
 
-// Forget removes a workspace from the index without touching its files.
-// Returns true when an index entry was removed.
-func Forget(name string, fsys ...trace.FS) (bool, error) {
-	return removeIndex(name, fsOf(fsys...))
+// ForgetResult reports what Forget removed.
+type ForgetResult struct {
+	// Index reports whether the XDG index entry was removed.
+	Index bool
+	// Legacy reports whether a legacy state file was removed because the
+	// workspace directory it points at no longer exists.
+	Legacy bool
+	// LegacyKept names a legacy state file that was kept because the workspace
+	// directory it points at still exists; it is empty when there is no legacy
+	// file or it cannot be read.
+	LegacyKept string
+}
+
+// Forget removes a workspace from the index without touching its files. A
+// legacy state file (ADR 0045 D4) is removed as well when the workspace
+// directory it points at no longer exists, so a hand-deleted workspace stops
+// being discovered; a legacy file for a workspace that still exists is kept
+// for `wtg state migrate`. Returns what was removed.
+func Forget(name string, fsys ...trace.FS) (ForgetResult, error) {
+	f := fsOf(fsys...)
+	res := ForgetResult{}
+
+	index, err := removeIndex(name, f)
+	if err != nil {
+		return res, err
+	}
+	res.Index = index
+
+	sp, readErr := readLegacySpace(name)
+	switch {
+	case readErr == nil:
+		info, statErr := os.Stat(sp.Path)
+		switch {
+		case statErr == nil && info.IsDir():
+			res.LegacyKept = legacyPath(name)
+		case errors.Is(statErr, fs.ErrNotExist):
+			if rmErr := f.Remove(legacyPath(name)); rmErr == nil {
+				res.Legacy = true
+			} else if !errors.Is(rmErr, fs.ErrNotExist) {
+				return res, fmt.Errorf("forget legacy state %q: %w", name, rmErr)
+			}
+		}
+	case errors.Is(readErr, fs.ErrNotExist):
+		// no legacy file: nothing to clean up
+	default:
+		// an unreadable legacy file is left alone
+	}
+	return res, nil
 }
 
 // MigrateEntry reports the outcome of migrating one legacy workspace file.

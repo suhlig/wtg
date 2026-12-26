@@ -129,6 +129,55 @@ func TestRunStateForget(t *testing.T) {
 	}
 }
 
+func TestRunStateForget_RemovesStaleLegacyFile(t *testing.T) {
+	isolateState(t)
+	// A legacy state file for a workspace whose directory was hand-deleted:
+	// forget must remove it so the workspace stops being discovered.
+	writeLegacyState(t, &state.Space{Name: "feat", Path: filepath.Join(t.TempDir(), "feat")})
+
+	var out bytes.Buffer
+	if err := RunStateForget("feat", &out); err != nil {
+		t.Fatalf("RunStateForget: %v", err)
+	}
+	if !strings.Contains(out.String(), "removed the stale legacy state file") {
+		t.Errorf("output: %q", out.String())
+	}
+	if _, err := os.Stat(filepath.Join(state.DataDir(), "feat.yaml")); !os.IsNotExist(err) {
+		t.Errorf("stale legacy state file should be removed")
+	}
+	// The workspace must no longer be discovered; other environments may
+	// legitimately contain additional entries (e.g. the running directory).
+	entries, err := state.ListEntries()
+	if err != nil {
+		t.Fatalf("ListEntries: %v", err)
+	}
+	for _, e := range entries {
+		if e.Name == "feat" {
+			t.Errorf("workspace must not be discovered after forget, got %+v", e)
+		}
+	}
+}
+
+func TestRunStateForget_KeepsLegacyFileForExistingWorkspace(t *testing.T) {
+	isolateState(t)
+	dir := filepath.Join(t.TempDir(), "feat")
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	writeLegacyState(t, &state.Space{Name: "feat", Path: dir})
+
+	var out bytes.Buffer
+	if err := RunStateForget("feat", &out); err != nil {
+		t.Fatalf("RunStateForget: %v", err)
+	}
+	if !strings.Contains(out.String(), "run wtg state migrate") {
+		t.Errorf("output should point at migrate: %q", out.String())
+	}
+	if _, err := os.Stat(filepath.Join(state.DataDir(), "feat.yaml")); err != nil {
+		t.Errorf("legacy file for an existing workspace must be kept: %v", err)
+	}
+}
+
 func TestRunStateForget_DryRunKeepsIndex(t *testing.T) {
 	isolateState(t)
 	makeSpace(t, "feat", "feat", filepath.Join(t.TempDir(), "feat"), nil, "/repos")

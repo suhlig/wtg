@@ -323,7 +323,13 @@ func TestLoad_LegacyFallbackAndLocalPrecedence(t *testing.T) {
 
 func TestListEntries_IncludesLegacy(t *testing.T) {
 	isolate(t)
-	legacy := exampleSpaceAt(filepath.Join(t.TempDir(), "old"), "old")
+	// The directory must exist: a legacy file for a missing directory is
+	// reported as missing instead of discoverable.
+	dir := filepath.Join(t.TempDir(), "old")
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	legacy := exampleSpaceAt(dir, "old")
 	data, _ := marshalSpace(legacy)
 	if err := os.MkdirAll(DataDir(), 0o750); err != nil {
 		t.Fatalf("mkdir: %v", err)
@@ -500,16 +506,120 @@ func TestReindexAndForget(t *testing.T) {
 	}
 
 	removed, err := Forget("alpha")
-	if err != nil || !removed {
-		t.Fatalf("Forget alpha = %v, %v; want true, nil", removed, err)
+	if err != nil || !removed.Index {
+		t.Fatalf("Forget alpha = %+v, %v; want Index true, nil", removed, err)
 	}
 	removed, err = Forget("alpha")
-	if err != nil || removed {
-		t.Fatalf("second Forget alpha = %v, %v; want false, nil", removed, err)
+	if err != nil || removed.Index || removed.Legacy {
+		t.Fatalf("second Forget alpha = %+v, %v; want nothing removed", removed, err)
 	}
 	idx, _ = readIndex()
 	if _, ok := idx.Workspaces["alpha"]; ok {
 		t.Error("alpha should be gone from the index")
+	}
+}
+
+// writeLegacyFile writes a legacy state file for name pointing at dir.
+func writeLegacyFile(t *testing.T, name, dir string) {
+	t.Helper()
+	if err := os.MkdirAll(DataDir(), 0o750); err != nil {
+		t.Fatalf("mkdir legacy: %v", err)
+	}
+	data, err := marshalSpace(exampleSpaceAt(dir, name))
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if err := os.WriteFile(legacyPath(name), data, 0o600); err != nil {
+		t.Fatalf("write legacy: %v", err)
+	}
+}
+
+func TestForget_RemovesLegacyFileForMissingDirectory(t *testing.T) {
+	isolate(t)
+	// The legacy file points at a directory that does not exist: the workspace
+	// was hand-deleted during the compatibility window.
+	writeLegacyFile(t, "feat", filepath.Join(t.TempDir(), "feat"))
+
+	res, err := Forget("feat")
+	if err != nil {
+		t.Fatalf("Forget: %v", err)
+	}
+	if !res.Legacy {
+		t.Errorf("expected Legacy true for a legacy file whose directory is gone, got %+v", res)
+	}
+	if _, err := os.Stat(legacyPath("feat")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("stale legacy state file must be removed, stat err = %v", err)
+	}
+	// The workspace must no longer be discovered; other environments may
+	// legitimately contain additional entries (e.g. the running directory).
+	entries, err := ListEntries()
+	if err != nil {
+		t.Fatalf("ListEntries: %v", err)
+	}
+	for _, e := range entries {
+		if e.Name == "feat" {
+			t.Errorf("workspace must not be discovered after forget, got %+v", e)
+		}
+	}
+}
+
+func TestForget_KeepsLegacyFileForExistingDirectory(t *testing.T) {
+	isolate(t)
+	dir := filepath.Join(t.TempDir(), "feat")
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	writeLegacyFile(t, "feat", dir)
+
+	res, err := Forget("feat")
+	if err != nil {
+		t.Fatalf("Forget: %v", err)
+	}
+	if res.Legacy || res.LegacyKept == "" {
+		t.Errorf("expected the legacy file kept for a live workspace, got %+v", res)
+	}
+	if _, err := os.Stat(legacyPath("feat")); err != nil {
+		t.Errorf("legacy file for an existing workspace must be kept: %v", err)
+	}
+}
+
+func TestForget_DryRunKeepsLegacyFile(t *testing.T) {
+	isolate(t)
+	writeLegacyFile(t, "feat", filepath.Join(t.TempDir(), "feat"))
+
+	res, err := Forget("feat", trace.NewOsFS(trace.NewRecorder(true)))
+	if err != nil {
+		t.Fatalf("Forget dry-run: %v", err)
+	}
+	if !res.Legacy {
+		t.Errorf("dry-run should plan the legacy removal, got %+v", res)
+	}
+	if _, err := os.Stat(legacyPath("feat")); err != nil {
+		t.Errorf("dry-run must not remove the legacy file: %v", err)
+	}
+}
+
+func TestListEntries_LegacyMissingDirectory(t *testing.T) {
+	isolate(t)
+	// A legacy file for a hand-deleted workspace must be reported as missing,
+	// not as a discoverable workspace.
+	writeLegacyFile(t, "feat", filepath.Join(t.TempDir(), "feat"))
+
+	entries, err := ListEntries()
+	if err != nil {
+		t.Fatalf("ListEntries: %v", err)
+	}
+	var feat *Entry
+	for i := range entries {
+		if entries[i].Name == "feat" {
+			feat = &entries[i]
+		}
+	}
+	if feat == nil {
+		t.Fatal("the legacy entry is missing from ListEntries")
+	}
+	if feat.Space != nil || feat.Missing != MissingDirectory || feat.Source != "legacy" {
+		t.Errorf("entry = %+v, want a legacy entry with MissingDirectory", *feat)
 	}
 }
 

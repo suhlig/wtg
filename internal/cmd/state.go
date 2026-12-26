@@ -198,9 +198,10 @@ func RunStateReindex(out io.Writer, fsys ...trace.FS) error {
 	return nil
 }
 
-// RunStateForget removes a workspace from the index.
+// RunStateForget removes a workspace from the index and, when its workspace
+// directory no longer exists, the stale legacy state file as well.
 func RunStateForget(name string, out io.Writer, fsys ...trace.FS) error {
-	removed, err := state.Forget(name, fsys...)
+	res, err := state.Forget(name, fsys...)
 	if err != nil {
 		return err
 	}
@@ -208,15 +209,27 @@ func RunStateForget(name string, out io.Writer, fsys ...trace.FS) error {
 	if len(fsys) > 0 && fsys[0] != nil {
 		f = fsys[0]
 	}
-	if !removed {
+	dry := trace.IsDry(f)
+	if !res.Index && !res.Legacy {
 		_, _ = fmt.Fprintf(out, "%s %s was not in the index\n", ui.SymWarn, name)
-		return nil
+	} else if dry {
+		if res.Index {
+			_, _ = fmt.Fprintf(out, "%s would forget %s\n", ui.SymPlan, name)
+		}
+		if res.Legacy {
+			_, _ = fmt.Fprintf(out, "%s would remove the stale legacy state file\n", ui.SymPlan)
+		}
+	} else {
+		if res.Index {
+			_, _ = fmt.Fprintf(out, "%s forgot %s\n", ui.SymOK, name)
+		}
+		if res.Legacy {
+			_, _ = fmt.Fprintf(out, "%s removed the stale legacy state file\n", ui.SymOK)
+		}
 	}
-	if trace.IsDry(f) {
-		_, _ = fmt.Fprintf(out, "%s would forget %s\n", ui.SymPlan, name)
-		return nil
+	if res.LegacyKept != "" {
+		_, _ = fmt.Fprintf(out, "  %s legacy state kept: the workspace still exists; run wtg state migrate\n", ui.SymWarn)
 	}
-	_, _ = fmt.Fprintf(out, "%s forgot %s\n", ui.SymOK, name)
 	return nil
 }
 

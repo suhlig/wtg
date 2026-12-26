@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `wtg state forget` removes the stale legacy state file of a workspace whose directory was hand-deleted, so the workspace stops being discovered after the documented cleanup; `wtg status` reports such a workspace as missing instead of listing it, and `forget` points at `wtg state migrate` when it keeps the legacy file of a workspace that still exists
+
 ## [1.13.0] - 2026-12-23
 
 ### Added
