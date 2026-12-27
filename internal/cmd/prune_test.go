@@ -57,7 +57,76 @@ func pruneRunner(integrated bool, reason string) *testRunner {
 
 func pruneArgs(extra SpacePruneArgs) SpacePruneArgs {
 	extra.MinAge = 24 * time.Hour
+	if len(extra.Names) == 0 && !extra.All {
+		extra.Names = []string{"feat"}
+	}
 	return extra
+}
+
+func TestRunSpacePrune_RequiresNamesOrAll(t *testing.T) {
+	isolateState(t)
+	var out bytes.Buffer
+	err := RunSpacePrune(t.Context(), &config.Config{}, &testRunner{}, nil, SpacePruneArgs{}, strings.NewReader(""), &out)
+	if err == nil || !strings.Contains(err.Error(), "--all") {
+		t.Fatalf("expected names-or---all error, got %v", err)
+	}
+
+	err = RunSpacePrune(t.Context(), &config.Config{}, &testRunner{}, nil, SpacePruneArgs{Names: []string{"feat"}, All: true}, strings.NewReader(""), &out)
+	if err == nil || !strings.Contains(err.Error(), "cannot be combined") {
+		t.Fatalf("expected --all conflict error, got %v", err)
+	}
+}
+
+func TestRunSpacePrune_MinAgeBelowDefaultRequiresAnyAge(t *testing.T) {
+	isolateState(t)
+	spacesRoot := t.TempDir()
+	makePruneSpace(t, "feat", spacesRoot, 48*time.Hour, t.TempDir(), "api")
+	r := pruneRunner(true, "branch is an ancestor of base")
+
+	var out bytes.Buffer
+	for _, minAge := range []time.Duration{0, time.Hour} {
+		err := RunSpacePrune(t.Context(), &config.Config{}, dryGit{r}, nil, SpacePruneArgs{Names: []string{"feat"}, MinAge: minAge}, strings.NewReader(""), &out)
+		if err == nil || !strings.Contains(err.Error(), "--any-age") {
+			t.Fatalf("min-age %s without --any-age must be refused, got %v", minAge, err)
+		}
+	}
+
+	out.Reset()
+	err := RunSpacePrune(t.Context(), &config.Config{}, dryGit{r}, nil, SpacePruneArgs{Names: []string{"feat"}, MinAge: time.Hour, AnyAge: true}, strings.NewReader(""), &out)
+	if err != nil {
+		t.Fatalf("min-age 1h with --any-age: %v", err)
+	}
+	if !strings.Contains(out.String(), "would prune") {
+		t.Errorf("output: %q", out.String())
+	}
+}
+
+func TestRunSpacePrune_AllSelectsEveryWorkspace(t *testing.T) {
+	isolateState(t)
+	// Run from a directory that is not inside a wtg workspace so space discovery
+	// sees only the workspaces this test created.
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(cwd) })
+
+	spacesRoot := t.TempDir()
+	repoRoot := t.TempDir()
+	makePruneSpace(t, "feat", spacesRoot, 48*time.Hour, repoRoot, "api")
+	makePruneSpace(t, "other", spacesRoot, 48*time.Hour, repoRoot, "web")
+	r := pruneRunner(true, "branch is an ancestor of base")
+
+	var out bytes.Buffer
+	if err := RunSpacePrune(t.Context(), &config.Config{}, dryGit{r}, nil, SpacePruneArgs{All: true, MinAge: 24 * time.Hour}, strings.NewReader(""), &out); err != nil {
+		t.Fatalf("RunSpacePrune --all: %v\n%s", err, out.String())
+	}
+	if !strings.Contains(out.String(), "feat") || !strings.Contains(out.String(), "other") {
+		t.Errorf("--all should consider every workspace, got:\n%s", out.String())
+	}
 }
 
 func TestRunSpacePrune_DryRunPlansIntegratedWorkspace(t *testing.T) {
@@ -120,11 +189,16 @@ func TestRunSpacePrune_YoungWorkspaceSkipped(t *testing.T) {
 		t.Errorf("output: %q", out.String())
 	}
 
-	// --min-age 0 disables the guard.
+	// --any-age disables the guard; --min-age 0 alone is refused.
 	out.Reset()
-	err = RunSpacePrune(t.Context(), &config.Config{}, dryGit{r}, nil, SpacePruneArgs{MinAge: 0}, strings.NewReader(""), &out)
+	err = RunSpacePrune(t.Context(), &config.Config{}, dryGit{r}, nil, SpacePruneArgs{Names: []string{"feat"}, MinAge: 0}, strings.NewReader(""), &out)
+	if err == nil || !strings.Contains(err.Error(), "--any-age") {
+		t.Fatalf("min-age 0 without --any-age must be refused, got %v", err)
+	}
+	out.Reset()
+	err = RunSpacePrune(t.Context(), &config.Config{}, dryGit{r}, nil, SpacePruneArgs{Names: []string{"feat"}, MinAge: 0, AnyAge: true}, strings.NewReader(""), &out)
 	if err != nil {
-		t.Fatalf("RunSpacePrune min-age 0: %v", err)
+		t.Fatalf("RunSpacePrune --any-age: %v", err)
 	}
 	if !strings.Contains(out.String(), "would prune") {
 		t.Errorf("output: %q", out.String())

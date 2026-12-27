@@ -7,14 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `wtg prune --any-age` prunes workspaces of any age (the only way to disable or lower the 24h minimum-age guard; `--yes` never implies it and `--min-age 0` is rejected in favour of the flag). `wtg prune --all` selects every known workspace (ADR 0034)
+- `wtg.landStrategy=auto`: non-GitHub hosts use `merge`; GitHub asks `gh` which user is authenticated and uses `merge` only when that user owns the remote, falling back to `pr` with a note when the check is inconclusive. The default remains `pr` (ADR 0019 D3)
+- `wtg.landDelete` (git config, read with `--bool`) makes `wtg land` remove the workspace after a clean run when every branch-carrying repo's clone resolves it true; `wtg land --no-delete` overrides it. A mixed workspace is kept with a note naming the repos that did not opt in, and `--delete-leftovers` requires effective deletion rather than the `--delete` flag (ADR 0019 D13)
+- `wtg land` prints end-of-life next steps in human output: what to do when nothing needed landing and, per strategy used, how to remove the workspace and collect branches with `wtg prune` (ADR 0019 D14)
+- `wtg delete -d` also deletes a branch whose work is integrated into its local base branch by the local checks of ADR 0034 D2, so a local-only repo works without `-D`; the row names the matched check (ADR 0009, ADR 0019 D12)
+
 ### Changed
 
+- `wtg prune` now requires one or more workspace names or `--all`; running it unscoped is an error, and `--all` cannot be combined with names. `--min-age` below the 24h default requires `--any-age`
+- `wtg land` reports a repo with no remote configured (or no `origin`) per repo as `skipped — no remote configured; wtg land cannot publish it` before any git plumbing, in `--dry-run` too, and still lands the other repos, instead of failing on the raw `origin/<base>` git error (ADR 0019 E12)
+- `wtg new` and `wtg add` start a new branch from `origin/<base>` when the main clone's checked-out base is strictly behind it (fast-forwardable) and say so; when the two have diverged they warn and keep the local base. An explicit `--base` wins (ADR 0007)
+- `wtg delete -d` refusal for a repo with no remote says `exist only locally (no remote configured)` instead of `exist on no remote`
 - `wtg status`'s workspace view distinguishes publishability per repo: `no remote` when the repo has no remote configured, `not pushed` when a remote exists but the branch has no upstream, otherwise the ahead/behind counts; this replaces the ambiguous `(local)` there. `wtg status --format=json` carries the same state as `remote_state` (`none`, `unpushed`, `pushed`) on each workspace repo
 
 ### Fixed
 
 - `wtg delete` and `wtg remove` no longer abort when a worktree directory was already removed outside wtg: the stale worktree metadata is pruned in the main clone, the missing directory is reported as a pre-flight warning routed through the confirmation prompt, and the workspace is cleaned up as usual
 - `wtg state forget` removes the stale legacy state file of a workspace whose directory was hand-deleted, so the workspace stops being discovered after the documented cleanup; `wtg status` reports such a workspace as missing instead of listing it, and `forget` points at `wtg state migrate` when it keeps the legacy file of a workspace that still exists
+- `wtg delete` no longer deregisters a workspace when removing its root fails: consented leftovers are removed before the workspace state is deleted, and a failed root removal saves the state (and its index entry) again so a rerun finishes the deletion instead of answering `space not found`; leftovers that were already removed need no second consent
 
 ## [1.13.0] - 2026-12-23
 

@@ -325,6 +325,329 @@ func TestLandCommand_DeleteStaysPutWhenLandNeedsAttention(t *testing.T) {
 	}
 }
 
+// --- wtg.landStrategy=auto (#13) ---
+
+func autoStrategyConfig(r *testRunner) {
+	r.configGetFn = func(_ string, key string) (string, bool, error) {
+		if key == "wtg.landStrategy" {
+			return "auto", true, nil
+		}
+		return "", false, nil
+	}
+}
+
+func TestRunSpaceLand_Auto_NonGitHubUsesMerge(t *testing.T) {
+	isolateState(t)
+	makeSpace(t, "feat", "feat", t.TempDir(), []string{"github.com/owner/api"}, "/repos")
+	r := landRunner()
+	autoStrategyConfig(r)
+	r.remoteURLFn = func(string, string) (string, error) { return "git@example.com:owner/repo.git", nil }
+	var pushedTo string
+	r.pushToFn = func(_, _, remoteBranch string) error { pushedTo = remoteBranch; return nil }
+	// gh must not be consulted for a non-GitHub host.
+	gh := &fakeGH{viewerErr: errors.New("gh must not be called")}
+
+	var out bytes.Buffer
+	if err := RunSpaceLand(t.Context(), r, gh, SpaceLandArgs{Name: "feat", NoLink: true}, &out); err != nil {
+		t.Fatalf("RunSpaceLand: %v\n%s", err, out.String())
+	}
+	if pushedTo != "main" {
+		t.Errorf("merge landing should push to main, got %q", pushedTo)
+	}
+	if !strings.Contains(out.String(), "landed (merge)") {
+		t.Errorf("expected merge landing, got:\n%s", out.String())
+	}
+}
+
+func TestRunSpaceLand_Auto_OwnedGitHubRepoUsesMerge(t *testing.T) {
+	isolateState(t)
+	makeSpace(t, "feat", "feat", t.TempDir(), []string{"github.com/owner/api"}, "/repos")
+	r := landRunner()
+	autoStrategyConfig(r)
+	gh := &fakeGH{viewerLogin: "owner"}
+
+	var out bytes.Buffer
+	if err := RunSpaceLand(t.Context(), r, gh, SpaceLandArgs{Name: "feat", NoLink: true}, &out); err != nil {
+		t.Fatalf("RunSpaceLand: %v\n%s", err, out.String())
+	}
+	if !strings.Contains(out.String(), "landed (merge)") {
+		t.Errorf("owner repo should use merge by default, got:\n%s", out.String())
+	}
+	if gh.createBase != "" {
+		t.Errorf("merge must not create a PR (base %q)", gh.createBase)
+	}
+}
+
+func TestRunSpaceLand_Auto_UnownedGitHubRepoUsesPR(t *testing.T) {
+	isolateState(t)
+	makeSpace(t, "feat", "feat", t.TempDir(), []string{"github.com/owner/api"}, "/repos")
+	r := landRunner()
+	autoStrategyConfig(r)
+	gh := &fakeGH{viewerLogin: "someone-else"}
+
+	var out bytes.Buffer
+	if err := RunSpaceLand(t.Context(), r, gh, SpaceLandArgs{Name: "feat", NoLink: true}, &out); err != nil {
+		t.Fatalf("RunSpaceLand: %v\n%s", err, out.String())
+	}
+	if !strings.Contains(out.String(), "PR https://github.com/owner/repo/pull/1") {
+		t.Errorf("a repo not owned by the gh user should use pr, got:\n%s", out.String())
+	}
+}
+
+func TestRunSpaceLand_Auto_InconclusiveFallsBackToPRWithNote(t *testing.T) {
+	isolateState(t)
+	makeSpace(t, "feat", "feat", t.TempDir(), []string{"github.com/owner/api"}, "/repos")
+	r := landRunner()
+	autoStrategyConfig(r)
+	gh := &fakeGH{viewerErr: errors.New("gh is not authenticated")}
+
+	var out bytes.Buffer
+	if err := RunSpaceLand(t.Context(), r, gh, SpaceLandArgs{Name: "feat", NoLink: true}, &out); err != nil {
+		t.Fatalf("RunSpaceLand: %v\n%s", err, out.String())
+	}
+	got := out.String()
+	if !strings.Contains(got, "cannot determine the GitHub user") || !strings.Contains(got, "using pr") {
+		t.Errorf("inconclusive auto should say it fell back to pr: %q", got)
+	}
+	if !strings.Contains(got, "PR https://github.com/owner/repo/pull/1") {
+		t.Errorf("fallback should still create a PR: %q", got)
+	}
+}
+
+func TestRunSpaceLand_UnknownStrategyIsAnError(t *testing.T) {
+	isolateState(t)
+	makeSpace(t, "feat", "feat", t.TempDir(), []string{"github.com/owner/api"}, "/repos")
+	r := landRunner()
+	r.configGetFn = func(_ string, key string) (string, bool, error) {
+		if key == "wtg.landStrategy" {
+			return "bogus", true, nil
+		}
+		return "", false, nil
+	}
+	err := RunSpaceLand(t.Context(), r, &fakeGH{}, SpaceLandArgs{Name: "feat", NoLink: true}, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "unknown wtg.landStrategy") {
+		t.Fatalf("expected unknown-strategy error, got %v", err)
+	}
+}
+
+// --- no remote preflight (#6) ---
+
+func TestRunSpaceLand_NoRemoteSkipsWithClearReason(t *testing.T) {
+	isolateState(t)
+	makeSpace(t, "feat", "feat", t.TempDir(), []string{"github.com/owner/local"}, "/repos")
+	r := landRunner()
+	r.remotesListFn = func(string) ([]string, error) { return nil, nil }
+	r.commitsAheadFn = func(string, string, string) (int, error) {
+		t.Error("no-remote repos must be reported before counting commits")
+		return 0, nil
+	}
+
+	var out bytes.Buffer
+	err := RunSpaceLand(t.Context(), r, &fakeGH{}, SpaceLandArgs{Name: "feat", Strategy: "merge", NoLink: true}, &out)
+	if err == nil || !strings.Contains(err.Error(), "needs attention") {
+		t.Fatalf("expected attention error, got %v", err)
+	}
+	if !strings.Contains(out.String(), "no remote configured; wtg land cannot publish it") {
+		t.Errorf("expected a clear per-repo reason, got:\n%s", out.String())
+	}
+
+	out.Reset()
+	_ = RunSpaceLand(t.Context(), dryGit{r}, &fakeGH{}, SpaceLandArgs{Name: "feat", Strategy: "merge", NoLink: true}, &out)
+	if !strings.Contains(out.String(), "no remote configured; wtg land cannot publish it") {
+		t.Errorf("dry-run should show the same reason, got:\n%s", out.String())
+	}
+}
+
+func TestRunSpaceLand_MixedNoRemoteStillLandsOtherRepos(t *testing.T) {
+	isolateState(t)
+	makeSpace(t, "feat", "feat", t.TempDir(), []string{"github.com/owner/api", "github.com/owner/local"}, "/repos")
+	r := landRunner()
+	r.remotesListFn = func(repoPath string) ([]string, error) {
+		if strings.HasSuffix(repoPath, "/local") {
+			return nil, nil
+		}
+		return []string{"origin"}, nil
+	}
+
+	var out bytes.Buffer
+	err := RunSpaceLand(t.Context(), r, &fakeGH{}, SpaceLandArgs{Name: "feat", Strategy: "merge", NoLink: true}, &out)
+	if err == nil {
+		t.Fatal("a local-only repo needs attention")
+	}
+	got := out.String()
+	if !strings.Contains(got, "landed (merge)") {
+		t.Errorf("the remote-backed repo should still land:\n%s", got)
+	}
+	if !strings.Contains(got, "no remote configured") {
+		t.Errorf("the local-only repo should be named:\n%s", got)
+	}
+}
+
+// --- end-of-life guidance (#9) ---
+
+func TestRunSpaceLand_NothingToLandGivesNextStep(t *testing.T) {
+	isolateState(t)
+	makeSpace(t, "feat", "feat", t.TempDir(), []string{"github.com/owner/api"}, "/repos")
+	r := landRunner()
+	r.commitsAheadFn = func(_, _, _ string) (int, error) { return 0, nil }
+
+	var out bytes.Buffer
+	if err := RunSpaceLand(t.Context(), r, &fakeGH{}, SpaceLandArgs{Name: "feat", NoLink: true}, &out); err != nil {
+		t.Fatalf("RunSpaceLand: %v\n%s", err, out.String())
+	}
+	got := out.String()
+	for _, want := range []string{"nothing to land; the branch is integrated", "--delete", "wtg prune --check-pr --delete-branch"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("output missing %q:\n%s", want, got)
+		}
+	}
+}
+
+func TestRunSpaceLand_PostLandGuidanceMergeAndPR(t *testing.T) {
+	isolateState(t)
+	makeSpace(t, "feat", "feat", t.TempDir(), []string{"github.com/owner/api"}, "/repos")
+
+	var mergeOut bytes.Buffer
+	if err := RunSpaceLand(t.Context(), landRunner(), &fakeGH{}, SpaceLandArgs{Name: "feat", Strategy: "merge", NoLink: true}, &mergeOut); err != nil {
+		t.Fatalf("merge land: %v", err)
+	}
+	for _, want := range []string{"remove the workspace with --delete", "wtg.landDelete", "wtg prune --delete-branch"} {
+		if !strings.Contains(mergeOut.String(), want) {
+			t.Errorf("merge guidance missing %q:\n%s", want, mergeOut.String())
+		}
+	}
+
+	var prOut bytes.Buffer
+	if err := RunSpaceLand(t.Context(), landRunner(), &fakeGH{}, SpaceLandArgs{Name: "feat", Strategy: "pr", NoLink: true}, &prOut); err != nil {
+		t.Fatalf("pr land: %v", err)
+	}
+	for _, want := range []string{"survives until the PR merges", "wtg prune --check-pr --delete-branch"} {
+		if !strings.Contains(prOut.String(), want) {
+			t.Errorf("pr guidance missing %q:\n%s", want, prOut.String())
+		}
+	}
+}
+
+// --- wtg.landDelete (#9) ---
+
+func TestResolveLandDelete_UnanimousAndMixed(t *testing.T) {
+	sp := &state.Space{Repos: []state.RepoEntry{
+		{Name: "a", RepoPath: "/repos/a"},
+		{Name: "b", RepoPath: "/repos/b"},
+		{Name: "link", RepoPath: "/repos/link", Symlink: true},
+		{Name: "ro", RepoPath: "/repos/ro", ReadOnly: true},
+	}}
+	values := map[string]bool{"/repos/a": true, "/repos/b": true, "/repos/link": false, "/repos/ro": false}
+	r := &testRunner{configGetBoolFn: func(repoPath, key string) (bool, bool, error) {
+		if key != "wtg.landDelete" {
+			t.Errorf("unexpected key %q", key)
+		}
+		return values[repoPath], true, nil
+	}}
+
+	got, note, err := resolveLandDelete(r, sp, false, false)
+	if err != nil || !got || note != "" {
+		t.Fatalf("all voters true: got %v note %q err %v", got, note, err)
+	}
+	if got, _, _ := resolveLandDelete(r, sp, false, true); got {
+		t.Error("--no-delete must keep the workspace")
+	}
+	if got, _, _ := resolveLandDelete(r, sp, true, false); !got {
+		t.Error("--delete must remove the workspace")
+	}
+
+	values["/repos/b"] = false
+	got, note, err = resolveLandDelete(r, sp, false, false)
+	if err != nil || got {
+		t.Fatalf("mixed config must keep the workspace: got %v err %v", got, err)
+	}
+	if !strings.Contains(note, "b") || !strings.Contains(note, "--delete") {
+		t.Errorf("mixed note should name the repo and the override: %q", note)
+	}
+
+	values["/repos/a"] = false
+	if got, note, _ := resolveLandDelete(r, sp, false, false); got || note != "" {
+		t.Errorf("when nobody opted in there is no note: got %v note %q", got, note)
+	}
+}
+
+func TestResolveLandDelete_ZeroVotersDoesNotDelete(t *testing.T) {
+	sp := &state.Space{Repos: []state.RepoEntry{
+		{Name: "link", RepoPath: "/repos/link", Symlink: true},
+		{Name: "ro", RepoPath: "/repos/ro", ReadOnly: true},
+	}}
+	r := &testRunner{}
+	got, note, err := resolveLandDelete(r, sp, false, false)
+	if err != nil || got || note != "" {
+		t.Fatalf("zero voters must keep the workspace: got %v note %q err %v", got, note, err)
+	}
+}
+
+func TestLandCommand_LandDeleteConfigRemovesWorkspace(t *testing.T) {
+	isolateState(t)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	spacePath := t.TempDir()
+	makeSpace(t, "feat", "feat", spacePath, []string{"github.com/owner/api"}, t.TempDir())
+
+	r := landRunner()
+	r.worktreeRemoveFn = func(string, string, bool) error { return nil }
+	r.configGetFn = func(_ string, key string) (string, bool, error) {
+		if key == "wtg.landStrategy" {
+			return "merge", true, nil
+		}
+		return "", false, nil
+	}
+	r.configGetBoolFn = func(_ string, key string) (bool, bool, error) {
+		if key == "wtg.landDelete" {
+			return true, true, nil
+		}
+		return false, false, nil
+	}
+
+	if err := LandCommand(r, &fakeGH{}).Run(t.Context(), []string{"land", "feat", "--no-link"}); err != nil {
+		t.Fatalf("LandCommand: %v", err)
+	}
+	if _, err := state.Load("feat"); err == nil {
+		t.Error("wtg.landDelete=true should remove the workspace after a clean land")
+	}
+}
+
+func TestLandCommand_NoDeleteOverridesConfig(t *testing.T) {
+	isolateState(t)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	spacePath := t.TempDir()
+	makeSpace(t, "feat", "feat", spacePath, []string{"github.com/owner/api"}, t.TempDir())
+
+	r := landRunner()
+	r.configGetFn = func(_ string, key string) (string, bool, error) {
+		if key == "wtg.landStrategy" {
+			return "merge", true, nil
+		}
+		return "", false, nil
+	}
+	r.configGetBoolFn = func(_ string, key string) (bool, bool, error) {
+		if key == "wtg.landDelete" {
+			return true, true, nil
+		}
+		return false, false, nil
+	}
+
+	if err := LandCommand(r, &fakeGH{}).Run(t.Context(), []string{"land", "feat", "--no-delete", "--no-link"}); err != nil {
+		t.Fatalf("LandCommand: %v", err)
+	}
+	if _, err := state.Load("feat"); err != nil {
+		t.Errorf("--no-delete must keep the workspace: %v", err)
+	}
+}
+
+func TestLandCommand_DeleteAndNoDeleteConflict(t *testing.T) {
+	runner := landRunner()
+	err := LandCommand(runner, &fakeGH{}).Run(t.Context(), []string{"land", "feat", "--delete", "--no-delete"})
+	if err == nil || !strings.Contains(err.Error(), "cannot be combined") {
+		t.Fatalf("expected flag conflict error, got %v", err)
+	}
+}
+
 // PR numbers are counted per repository, so two repos in one workspace will
 // often both get #1. Each PR must still list the other as a sibling.
 func TestLinkSiblings_SamePRNumberInDifferentRepos(t *testing.T) {

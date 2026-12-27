@@ -259,6 +259,93 @@ func TestRunSpaceNew_RemoteOnlyBranch(t *testing.T) {
 	}
 }
 
+// --- fresh base ---
+
+func TestRunSpaceNew_BranchesFromFreshOriginWhenLocalBaseIsBehind(t *testing.T) {
+	root := t.TempDir()
+	isolateState(t)
+	makeRepo(t, root, "api")
+	cfg := spaceCreateCfg(root, t.TempDir())
+
+	var gotBase string
+	r := &testRunner{
+		branchExistsFn: func(_, _ string) (bool, error) { return false, nil },
+		worktreeAddFn: func(_, _, _, base string, _ bool) error {
+			gotBase = base
+			return nil
+		},
+		localBaseStatusFn: func(string) (string, int, int, bool, error) {
+			return "main", 0, 3, true, nil
+		},
+	}
+	var out bytes.Buffer
+	if err := RunSpaceNew(cfg, r, SpaceNewArgs{Name: "feat"}, &out); err != nil {
+		t.Fatalf("RunSpaceNew: %v", err)
+	}
+	if gotBase != "origin/main" {
+		t.Errorf("base: got %q, want origin/main", gotBase)
+	}
+	if !strings.Contains(out.String(), "behind origin/main") || !strings.Contains(out.String(), "branching from origin/main") {
+		t.Errorf("output should explain the fresh base: %q", out.String())
+	}
+}
+
+func TestRunSpaceNew_DivergedBaseWarnsButKeepsLocalBase(t *testing.T) {
+	root := t.TempDir()
+	isolateState(t)
+	makeRepo(t, root, "api")
+	cfg := spaceCreateCfg(root, t.TempDir())
+
+	var gotBase string
+	r := &testRunner{
+		branchExistsFn: func(_, _ string) (bool, error) { return false, nil },
+		worktreeAddFn: func(_, _, _, base string, _ bool) error {
+			gotBase = base
+			return nil
+		},
+		localBaseStatusFn: func(string) (string, int, int, bool, error) {
+			return "main", 1, 2, true, nil
+		},
+	}
+	var out bytes.Buffer
+	if err := RunSpaceNew(cfg, r, SpaceNewArgs{Name: "feat"}, &out); err != nil {
+		t.Fatalf("RunSpaceNew: %v", err)
+	}
+	if gotBase != "" {
+		t.Errorf("a diverged base must not be switched silently, got base %q", gotBase)
+	}
+	if !strings.Contains(out.String(), "diverged") {
+		t.Errorf("output should warn about divergence: %q", out.String())
+	}
+}
+
+func TestRunSpaceNew_ExplicitBaseSkipsFreshBaseCheck(t *testing.T) {
+	root := t.TempDir()
+	isolateState(t)
+	makeRepo(t, root, "api")
+	cfg := spaceCreateCfg(root, t.TempDir())
+
+	var gotBase string
+	r := &testRunner{
+		branchExistsFn: func(_, _ string) (bool, error) { return false, nil },
+		worktreeAddFn: func(_, _, _, base string, _ bool) error {
+			gotBase = base
+			return nil
+		},
+		localBaseStatusFn: func(string) (string, int, int, bool, error) {
+			t.Error("an explicit --base must not consult the local base freshness")
+			return "", 0, 0, false, nil
+		},
+	}
+	var out bytes.Buffer
+	if err := RunSpaceNew(cfg, r, SpaceNewArgs{Name: "feat", Base: "origin/main"}, &out); err != nil {
+		t.Fatalf("RunSpaceNew: %v", err)
+	}
+	if gotBase != "origin/main" {
+		t.Errorf("base: got %q, want origin/main", gotBase)
+	}
+}
+
 // --- happy path ---
 
 func TestRunSpaceNew_Success(t *testing.T) {

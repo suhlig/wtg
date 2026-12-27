@@ -114,6 +114,20 @@ func main() {
 	st := loadState(flagVal(args, "--repo"))
 
 	switch cmd {
+	case "api":
+		if len(args) > 0 && args[0] == "user" {
+			login := os.Getenv("FAKE_GH_LOGIN")
+			if login == "" {
+				login = "jane"
+			}
+			if flagVal(args, "--jq") == ".login" {
+				fmt.Println(login)
+				return
+			}
+			fmt.Printf("{\"login\": %q}\n", login)
+			return
+		}
+
 	case "auth":
 		if len(args) > 0 && args[0] == "status" {
 			fmt.Println("✓ Logged in to github.com account jane (keyring)")

@@ -23,4 +23,6 @@ Passing `--delete-leftovers` consents to removing the listed entries, then remov
 
 {{< transcript id="workspace-root-leftovers" step="2" >}}
 
-`wtg land --delete --delete-leftovers` and `wtg prune --delete-leftovers` use the same rule. `--delete-leftovers` on `wtg land` is accepted only together with `--delete`.
+`wtg land --delete --delete-leftovers` and `wtg prune --delete-leftovers` use the same rule. `--delete-leftovers` on `wtg land` requires effective workspace deletion (`--delete` or `wtg.landDelete`).
+
+Consented leftovers are removed before the workspace state is deleted. If removing the root still fails afterwards, wtg saves the state again so a rerun can finish the deletion; leftover entries that were already removed need no second consent.

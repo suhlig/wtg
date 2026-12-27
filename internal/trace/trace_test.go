@@ -55,6 +55,7 @@ func TestClassifyGH_readOnly(t *testing.T) {
 		{"pr", "view", "123"},
 		{"repo", "view", "owner/foo"},
 		{"auth", "status", "--hostname", "github.com"},
+		{"api", "user", "--jq", ".login"},
 	}
 	for _, args := range readOnly {
 		if !trace.ClassifyGH(args) {

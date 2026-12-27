@@ -92,8 +92,10 @@ git config --local wtg.landStrategy merge       # this clone only (.git/config)
 For each repo wtg takes the first of:
 
 1. `--strategy pr|merge` on the command line, for all repos in one run.
-2. `git -C <main clone> config --get wtg.landStrategy`. Git resolves its own layers (repository, global, includes), so a per-clone setting beats a global rule.
+2. `git -C <main clone> config --get wtg.landStrategy`, whose value is `merge`, `pr`, or `auto`. Git resolves its own layers (repository, global, includes), so a per-clone setting beats a global rule.
 3. `pr`.
+
+`auto` is a recorded, opt-in choice: non-GitHub hosts resolve to `merge` (the `pr` strategy cannot work there), and GitHub hosts ask `gh` once per host which user is authenticated and use `merge` only when that login matches the remote owner. `gh` missing, unauthenticated, or any other inconclusive check falls back to `pr` and says so in the output; nothing prompts. The default remains `pr`, so no repository gets direct pushes without a recorded setting.
 
 Properties, checked against git 2.56 before writing this ADR:
 
@@ -106,11 +108,11 @@ Properties, checked against git 2.56 before writing this ADR:
 
 Other rules:
 
-- With no setting every repo uses `pr`. wtg never writes to a default branch unless git config says so for that repo or the user passes `--strategy merge`.
+- With no setting every repo uses `pr`. wtg never writes to a default branch unless git config says so for that repo (`merge`, or an `auto` that proves ownership) or the user passes `--strategy merge`.
 - No interactive prompt. The safety is the configuration plus `--dry-run` (D10), which keeps the command scriptable (see `AGENTS.md`).
 - Rejected: a `[land]` section with glob rules in wtg's own `config.toml`. It would add a store only wtg reads, plus a second pattern-matching feature next to the one git already has.
 - Rejected: a tracked file in the repo (for example `.wtg.toml`). It would put wtg-specific files into every collaborator's repo and let a repo grant itself direct-push rights.
-- Rejected: deriving the strategy from the remote or org without any recorded choice. It encodes one person's policy in the tool and guesses wrong silently. (The `includeIf` rule above is a recorded choice that happens to be keyed on the remote.)
+- Rejected: deriving the strategy from the remote or org without any recorded choice. It encodes one person's policy in the tool and guesses wrong silently. (The `includeIf` rule above is a recorded choice that happens to be keyed on the remote; `auto` is the same kind of choice, resolved per run and falling back safely to `pr`.)
 
 ### D4. Which repos are landed (decided)
 
@@ -261,14 +263,16 @@ Details:
 - **`--dry-run` is safe.** The lookup is read-only, and the plan says `would remove worktree and delete branch (PR #12 merged)`.
 - **A merged PR wins over a newer closed one.** `gh pr list` returns the newest first; a closed attempt to re-open the work does not hide the merge, because the merge is what matters.
 - **Remote branch untouched.** This decides the *local* branch only; `origin/<branch>` is left alone, exactly as D9 says.
+- **Local-base integration unlocks the same way.** When no merged PR is found (or for a repository with no remote at all), `-d` runs the six local integration checks of [ADR 0034](0034-bulk-prune.md) D2 against the recorded base or the default branch (`CheckLocalIntegration`, preferring `refs/heads/<base>` and falling back to `origin/<base>`). An integrated branch is deleted and the row names the check (`worktree removed, branch deleted (integrated into main: branch is an ancestor of base)`); otherwise the refusal is unchanged, except that a repo with no remote says `exist only locally (no remote configured)`.
 - Rejected: recording PR numbers in the space state. The state is deleted with the workspace, and the PR can be found again through `gh` (D6 step 2), so a recorded number only goes stale.
 - Rejected: trusting `git branch -d`. It judges against the upstream, which is absent for a never-pushed branch and stale after a merge-landing.
 
-### D13. `land --delete` and `--delete-remote-branch` (decided)
+### D13. `land --delete`, `wtg.landDelete`, and `--delete-remote-branch` (decided)
 
 Two optional deletions, each separate from landing itself (D1):
 
 - **`--delete`** runs `wtg delete` on the same workspace, but only after a run in which no repo produced a `!` or a `⚠`. It is not a saga and adds no atomicity (D8): the landing stands, and `delete` runs as the second command it is, with its own checks. Uncommitted changes, commits on no remote, and changed `always.secrets` copies prompt or refuse exactly as they do on their own, so `--delete` answers nothing on the user's behalf. Branches are kept (`-d` is not implied), so a branch that is still open in a PR outlives the workspace as D1 promises.
+- **`wtg.landDelete`** is the git-config default for `--delete`, alongside `wtg.landStrategy` and with the same per-clone/includeIf layering. It is read from every branch-carrying repo's main clone (symlink and read-only members excluded) with `git config --bool`; the workspace is deleted by default only when **every** voter resolves it true. A mixed workspace keeps the workspace and names the repos that did not opt in; when nobody opted in there is no extra output. Zero voters never delete by default. `--no-delete` overrides the config, and `--delete` overrides both. The setting does not waive any of delete's own confirmations or consent flags. `--delete-leftovers` requires effective deletion (`--delete` or the config), not necessarily the flag.
 - **`--delete-remote-branch`** deletes `origin/<branch>` after a successful merge-landing (`git push origin --delete <branch>`), when `origin/<branch>` exists. A branch that was never pushed is a no-op, not an error: the merge did not need it.
 
 Details:
@@ -279,6 +283,10 @@ Details:
 - **Chained by hand instead.** `wtg land --delete --delete-remote-branch` is exactly `wtg land && wtg delete` with the remote branch removed after a merge.
 - Rejected: deleting `origin/<branch>` after *every* merge-landing. It is a second remote mutation, and a branch another person still needs is not obviously implied by "land".
 - Rejected: `land --delete -d`. Two independent choices would tie branch deletion to a convenience flag; `wtg delete -d` stays explicit and keeps D12's safety check.
+
+### D14. `land` prints the end-of-life next steps (decided)
+
+After a human-readable run with no attention items, `land` prints one guidance line: when every branch member reported `nothing to land`, it says the branch is integrated and the workspace can be removed with `--delete` (or that the scheduled deletion will remove it) and branches are collected by `wtg prune --check-pr --delete-branch`; after a successful land it names the next step per strategy used — for `merge`, remove the workspace with `--delete` (or `wtg.landDelete`) and collect the branch with `wtg prune --delete-branch`; for `pr`, the workspace can be removed while the branch survives until the PR merges, then `wtg prune --check-pr --delete-branch` collects both. A delete-scheduled run only names branch collection. JSON output is unchanged; the guidance is human output only.
 
 ## Edge cases
 
@@ -295,9 +303,9 @@ Details:
 | E9 | `pr`: `gh` missing or not authenticated for the host | Pre-flight failure for every `pr` repo, before any push, with the `gh auth login --hostname <host>` hint |
 | E10 | `pr`: remote is not GitHub | `! pr strategy needs a GitHub remote`; branch is already pushed |
 | E11 | Branch already pushed and rebased since | Same diverged-branch reminder as `wtg push`; `land` never forces |
-| E12 | Fetch fails or no remote | `! fetch failed: …` / `ø`, as in `rebase` E8, E9 |
+| E12 | Repo has no remote configured (or no `origin`) | `⚠ skipped — no remote configured; wtg land cannot publish it` (or `no origin remote configured`), before any git plumbing and also in `--dry-run`; other repos still land; exit non-zero (attention) |
 | E13 | Branch was already merged (squash) upstream | Shown as commits to land, because there is no ancestry to detect; a PR would be empty or conflicting. `delete -d` recognises the merged PR (D12), `land` itself still does not |
-| E14 | `wtg.landStrategy` has a value other than `pr` or `merge` | Error naming the file it came from (`--show-origin`), before any git or `gh` call |
+| E14 | `wtg.landStrategy` has a value other than `pr`, `merge`, or `auto` | Error naming the repo and the valid values, before any git or `gh` call |
 | E15 | Workspace mixes `merge` and `pr` repos | Each repo uses its own strategy; the table shows which |
 | E16 | Re-running `land` after a partial failure | Idempotent: landed repos report `up to date` or the existing PR; failed repos are retried |
 | E17 | Workspace has no non-symlink repos | Table shows only skipped rows; exit 0 |
@@ -314,6 +322,8 @@ Details:
 | E28 | `land --delete-remote-branch`, and the deletion is rejected | `⚠ landed (merge), origin/<branch> not deleted: …`; exit non-zero, merge kept (D13) |
 | E29 | The repo has a recorded base branch | Commits are counted against `origin/<base>`, the merge lands into `<base>`, and the PR's base is `<base>` (D4, [ADR 0018](0018-workspace-rebase.md) D1) |
 | E30 | `delete -d`, the PR is merged, but the branch has a commit made after the merge | Branch kept: the merged PR's `headRefOid` is not the branch tip, so that commit exists nowhere else (D12) |
+| E31 | `wtg.landDelete` is true for some members of a workspace but not all | Workspace kept; a note names the repos that did not opt in and mentions `--delete` |
+| E32 | `wtg.landStrategy=auto` and the ownership check is inconclusive or `gh` fails | Falls back to `pr` with a note; no prompt |
 
 ## Implementation notes (implemented)
 
@@ -365,7 +375,9 @@ Implemented later, from this record's follow-ups:
 
 ## Follow-ups
 
-None. All three items this record listed are implemented: PR state for branch cleanup (D12), `land --delete` with `--delete-remote-branch` (D13), and a per-repo base branch ([ADR 0018](0018-workspace-rebase.md) D1, used in D4–D6 here).
+- Decide whether local-only repositories should gain a `--local` landing mode that fast-forwards the local base branch without touching a remote; today they are reported per repo by E12 and skipped (listed in `docs/DESIGN.md` Open work).
+
+Implemented since the original follow-ups were written: PR state for branch cleanup (D12), `land --delete` with `--delete-remote-branch` (D13), a per-repo base branch ([ADR 0018](0018-workspace-rebase.md) D1, used in D4–D6 here), `wtg.landDelete` (D13), `wtg.landStrategy=auto` (D3), and the next-step guidance (D14).
 
 ## Decisions summary
 
@@ -373,7 +385,7 @@ None. All three items this record listed are implemented: PR state for branch cl
 |----|----------|
 | D1 | `land` publishes; `delete` releases the workspace. Neither implies the other |
 | D2 | One verb `wtg land` with strategies `merge` and `pr` |
-| D3 | Strategy from git config `wtg.landStrategy` (per clone or via `includeIf hasconfig:remote.*.url`); default `pr`; `--strategy` overrides; no wtg config section, no tracked files, no prompts |
+| D3 | Strategy from git config `wtg.landStrategy` (`merge`, `pr`, or `auto`; per clone or via `includeIf hasconfig:remote.*.url`); default `pr`; `auto` resolves ownership via `gh` and falls back to `pr`; `--strategy` overrides; no wtg config section, no tracked files, no prompts |
 | D4 | Land only repos whose branch has commits beyond `origin/<base>`, where the base is the recorded one ([ADR 0018](0018-workspace-rebase.md) D1) or the repo's default; uncommitted changes warn |
 | D5 | `merge` = `git push origin <branch>:<base>` (fast-forward only), then best-effort fast-forward of the main clone |
 | D6 | `pr` = push, find existing PR, else `gh pr create --fill` against `<base>`; idempotent; `GH_HOST` pinned |
@@ -383,4 +395,5 @@ None. All three items this record listed are implemented: PR state for branch cl
 | D10 | `--dry-run` prints the plan from the last fetched state, without changing or fetching anything (ADR 0021) |
 | D11 | `land && delete` made safe: `land` exits non-zero on any failure or warning; `delete` counts commits on no remote ref, `-d` means "no commit only here" (amends ADR 0009), `--yes` skips the prompt, it exits non-zero when it does not delete, and it keeps (and fails for) any repo whose `always.secrets` copy differs from its source |
 | D12 | `delete -d` deletes a branch whose PR is `MERGED` even when its commits are on no remote (squash and rebase merges); `gh` is consulted only when `-d` would otherwise refuse, and every failure keeps the branch |
-| D13 | `land --delete` runs `wtg delete` after a run with no attention items (branches kept), and `--delete-remote-branch` removes `origin/<branch>` after a merge-landing |
+| D13 | `land --delete` runs `wtg delete` after a run with no attention items (branches kept); `wtg.landDelete` makes that the default when every branch-carrying repo opts in, `--no-delete` overrides it; `--delete-remote-branch` removes `origin/<branch>` after a merge-landing |
+| D14 | `land` prints strategy-aware next-step guidance (nothing to land, remove the workspace, collect branches with `prune`); JSON is unchanged |

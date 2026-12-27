@@ -33,17 +33,23 @@ branch recorded at new/add time (--base origin/<branch>), else the repo's
 default branch.
 
 Strategy is read from git config wtg.landStrategy (per-clone or via an
-includeIf rule in ~/.gitconfig). The command-line flag overrides it.
-When no setting is found, "pr" is used.
+includeIf rule in ~/.gitconfig) and may be "merge", "pr", or "auto". The
+command-line flag overrides it. When no setting is found, "pr" is used.
+"auto" uses "merge" for non-GitHub hosts and, for GitHub, asks gh which
+user is authenticated: "merge" when the remote owner is that user, "pr"
+otherwise or when the check is inconclusive.
 
 After all PRs are created, each one is updated with a sibling block
 listing the other PRs in the workspace (use --no-link to suppress).
 
 --delete runs wtg delete on the workspace when nothing needs attention,
-leaving every branch in place. --delete-remote-branch removes origin/<branch>
+leaving every branch in place. git config wtg.landDelete true makes that the
+default when every branch-carrying repo's clone resolves it true; --no-delete
+keeps the workspace instead. --delete-remote-branch removes origin/<branch>
 after a merge-landing, where the commits are on the base branch already.
---delete-leftovers applies to that delete and requires --delete; it consents
-to removing leftover entries in the workspace root.
+--delete-leftovers applies to that delete and requires effective deletion
+(--delete or wtg.landDelete); it consents to removing leftover entries in
+the workspace root.
 
 The workspace argument is optional when run from inside a workspace.`,
 		ShellComplete: completeSpaces,
@@ -65,6 +71,10 @@ The workspace argument is optional when run from inside a workspace.`,
 				Usage: "delete the workspace once every repo landed (branches are kept)",
 			},
 			&cli.BoolFlag{
+				Name:  "no-delete",
+				Usage: "keep the workspace even when wtg.landDelete is set",
+			},
+			&cli.BoolFlag{
 				Name:  "delete-remote-branch",
 				Usage: "after a merge-landing, delete origin/<branch> (merge strategy only)",
 			},
@@ -75,12 +85,25 @@ The workspace argument is optional when run from inside a workspace.`,
 			outputFormatFlag(),
 		},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
-			if cmd.Bool("delete-leftovers") && !cmd.Bool("delete") {
-				return fmt.Errorf("--delete-leftovers requires --delete")
+			deleteFlag := cmd.Bool("delete")
+			noDeleteFlag := cmd.Bool("no-delete")
+			if deleteFlag && noDeleteFlag {
+				return fmt.Errorf("--delete and --no-delete cannot be combined")
 			}
 			spaceName, err := resolveSpaceArg(cmd.Args().First(), cmd.Args().Len() == 0)
 			if err != nil {
 				return err
+			}
+			sp, err := state.Load(spaceName)
+			if err != nil {
+				return fmt.Errorf("load space %q: %w", spaceName, err)
+			}
+			effectiveDelete, deleteNote, err := resolveLandDelete(runner, sp, deleteFlag, noDeleteFlag)
+			if err != nil {
+				return err
+			}
+			if cmd.Bool("delete-leftovers") && !effectiveDelete {
+				return fmt.Errorf("--delete-leftovers requires workspace deletion (--delete or wtg.landDelete)")
 			}
 			err = RunSpaceLand(ctx, runner, gh, SpaceLandArgs{
 				Name:               spaceName,
@@ -88,9 +111,17 @@ The workspace argument is optional when run from inside a workspace.`,
 				Draft:              cmd.Bool("draft"),
 				NoLink:             cmd.Bool("no-link"),
 				DeleteRemoteBranch: cmd.Bool("delete-remote-branch"),
+				Delete:             effectiveDelete,
 				Format:             cmd.String("format"),
 			}, os.Stdout)
-			if err != nil || !cmd.Bool("delete") {
+			if err != nil || !effectiveDelete {
+				if err == nil && deleteNote != "" {
+					var noteOut io.Writer = os.Stdout
+					if formatIsJSON(cmd.String("format")) {
+						noteOut = os.Stderr // keep stdout pure JSON
+					}
+					_, _ = fmt.Fprintln(noteOut, deleteNote)
+				}
 				return err
 			}
 			cfg, err := config.Load(cmd.Root().String("config"))
@@ -113,6 +144,7 @@ type SpaceLandArgs struct {
 	Draft              bool
 	NoLink             bool
 	DeleteRemoteBranch bool   // --delete-remote-branch: remove origin/<branch> after a merge
+	Delete             bool   // the workspace will be removed after a clean run
 	Format             string // table or json
 }
 
@@ -153,9 +185,14 @@ func RunSpaceLand(ctx context.Context, runner git.Runner, gh remote.Runner, args
 		return fmt.Errorf("load space %q: %w", args.Name, err)
 	}
 
+	strategies, notes, err := resolveLandStrategies(ctx, runner, gh, sp, args.Strategy)
+	if err != nil {
+		return err
+	}
+
 	// Pre-flight: when any repo needs the "pr" strategy, ensure gh is available
 	// and authenticated on the relevant hosts.
-	if err := landPreflightGH(ctx, runner, gh, sp, args.Strategy); err != nil {
+	if err := landPreflightGH(ctx, runner, gh, sp, strategies); err != nil {
 		return err
 	}
 
@@ -172,7 +209,7 @@ func RunSpaceLand(ctx context.Context, runner git.Runner, gh remote.Runner, args
 		wg.Add(1)
 		go func(i int, r state.RepoEntry) {
 			defer wg.Done()
-			results[i] = landOne(ctx, runner, gh, sp, r, args)
+			results[i] = landOne(ctx, runner, gh, sp, r, strategies[i], args)
 		}(i, r)
 	}
 	wg.Wait()
@@ -254,6 +291,12 @@ func RunSpaceLand(ctx context.Context, runner git.Runner, gh remote.Runner, args
 		}
 		tbl.Flush()
 		link(out)
+		for _, n := range notes {
+			_, _ = fmt.Fprintf(out, "%s %s\n", ui.SymWarn, n)
+		}
+		if len(attentionNames) == 0 {
+			printLandNextSteps(out, results, sp, args.Delete)
+		}
 	}
 
 	if len(attentionNames) > 0 {
@@ -262,19 +305,134 @@ func RunSpaceLand(ctx context.Context, runner git.Runner, gh remote.Runner, args
 	return nil
 }
 
-// landPreflightGH checks gh availability and authentication for repos that
-// need the "pr" strategy. It runs the checks once per distinct host.
-func landPreflightGH(ctx context.Context, runner git.Runner, gh remote.Runner, sp *state.Space, strategyOverride string) error {
-	var needsPR bool
+// resolveLandDelete reports whether land should remove the workspace after a
+// clean run. Precedence: --delete, --no-delete, then git config wtg.landDelete.
+// The config default needs every branch-carrying repo (symlink and read-only
+// members excluded) to resolve it true; a mixed workspace keeps the workspace
+// and returns a note naming the repos that did not opt in.
+func resolveLandDelete(runner git.Runner, sp *state.Space, deleteFlag, noDeleteFlag bool) (bool, string, error) {
+	if deleteFlag {
+		return true, "", nil
+	}
+	if noDeleteFlag {
+		return false, "", nil
+	}
+	voters := 0
+	anyTrue := false
+	var notOpted []string
 	for _, r := range sp.Repos {
 		if r.Symlink || r.ReadOnly {
 			continue
 		}
-		s := resolveStrategy(runner, r.RepoPath, strategyOverride)
-		if s == "pr" {
-			needsPR = true
-			break
+		voters++
+		val, found, err := runner.ConfigGetBool(r.RepoPath, "wtg.landDelete")
+		if err != nil {
+			return false, "", fmt.Errorf("read wtg.landDelete for %s: %w", r.Name, err)
 		}
+		if found && val {
+			anyTrue = true
+		} else {
+			notOpted = append(notOpted, r.Name)
+		}
+	}
+	if voters == 0 || !anyTrue {
+		return false, "", nil
+	}
+	if len(notOpted) == 0 {
+		return true, "", nil
+	}
+	return false, fmt.Sprintf("wtg.landDelete is not enabled for %s; workspace kept (pass --delete to remove it)", strings.Join(notOpted, ", ")), nil
+}
+
+// printLandNextSteps prints the end-of-life guidance after a human land run:
+// what to do with the workspace and how its branches are collected. It is
+// omitted when the run needs attention or when the output is JSON. A
+// delete-scheduled run words the hint for the deletion that follows.
+func printLandNextSteps(out io.Writer, results []landResult, sp *state.Space, deleteScheduled bool) {
+	branchMembers, nothingToLand, landed := 0, 0, 0
+	mergeUsed, prUsed := false, false
+	for i, res := range results {
+		if i >= len(sp.Repos) || res.name == "" {
+			continue
+		}
+		if sp.Repos[i].Symlink || sp.Repos[i].ReadOnly {
+			continue
+		}
+		branchMembers++
+		switch res.sym {
+		case ui.SymOK:
+			landed++
+			if strings.HasPrefix(res.msg, "landed (merge)") {
+				mergeUsed = true
+			} else {
+				prUsed = true
+			}
+		case ui.SymPlan:
+			landed++
+			if strings.Contains(res.msg, "to origin/") && !strings.Contains(res.msg, "open PR") {
+				mergeUsed = true
+			} else {
+				prUsed = true
+			}
+		case ui.SymSkipped:
+			if res.msg == "nothing to land" {
+				nothingToLand++
+			}
+		}
+	}
+	if branchMembers > 0 && nothingToLand == branchMembers {
+		if deleteScheduled {
+			_, _ = fmt.Fprintln(out, "nothing to land; the workspace will be removed")
+		} else {
+			_, _ = fmt.Fprintln(out, "nothing to land; the branch is integrated — the workspace can be removed with --delete, and branches are collected by `wtg prune --check-pr --delete-branch`")
+		}
+		return
+	}
+	if landed == 0 {
+		return
+	}
+	if deleteScheduled {
+		if mergeUsed {
+			_, _ = fmt.Fprintln(out, "next: collect the landed branch with `wtg prune --delete-branch`")
+		}
+		if prUsed {
+			_, _ = fmt.Fprintln(out, "next: the branch survives until the PR merges; collect it with `wtg prune --check-pr --delete-branch`")
+		}
+		return
+	}
+	if mergeUsed {
+		_, _ = fmt.Fprintln(out, "next: remove the workspace with --delete (or set git config wtg.landDelete true); collect the branch with `wtg prune --delete-branch`")
+	}
+	if prUsed {
+		_, _ = fmt.Fprintln(out, "next: the workspace can be removed with --delete while the branch survives until the PR merges; then `wtg prune --check-pr --delete-branch` collects both")
+	}
+}
+
+// hasOriginRemote reports whether the remote list contains origin.
+func hasOriginRemote(remotes []string) bool {
+	for _, name := range remotes {
+		if name == "origin" {
+			return true
+		}
+	}
+	return false
+}
+
+// landPreflightGH checks gh availability and authentication for repos that
+// need the "pr" strategy. It runs the checks once per distinct host.
+func landPreflightGH(ctx context.Context, runner git.Runner, gh remote.Runner, sp *state.Space, strategies []string) error {
+	var needsPR bool
+	for i, r := range sp.Repos {
+		if r.Symlink || r.ReadOnly || strategies[i] != "pr" {
+			continue
+		}
+		// A repo without origin is reported by landOne before any gh use; it
+		// must not make the whole workspace depend on gh.
+		if remotes, remErr := runner.Remotes(r.WorktreePath); remErr == nil && !hasOriginRemote(remotes) {
+			continue
+		}
+		needsPR = true
+		break
 	}
 	if !needsPR {
 		return nil
@@ -284,12 +442,8 @@ func landPreflightGH(ctx context.Context, runner git.Runner, gh remote.Runner, s
 	}
 	// Collect distinct GitHub hosts from remote URLs.
 	hosts := make(map[string]bool)
-	for _, r := range sp.Repos {
-		if r.Symlink || r.ReadOnly {
-			continue
-		}
-		s := resolveStrategy(runner, r.RepoPath, strategyOverride)
-		if s != "pr" {
+	for i, r := range sp.Repos {
+		if r.Symlink || r.ReadOnly || strategies[i] != "pr" {
 			continue
 		}
 		remoteURL, err := runner.RemoteURL(r.WorktreePath, "origin")
@@ -309,20 +463,93 @@ func landPreflightGH(ctx context.Context, runner git.Runner, gh remote.Runner, s
 	return nil
 }
 
-// resolveStrategy returns the effective land strategy for a repo.
-func resolveStrategy(runner git.Runner, repoPath, override string) string {
-	if override != "" {
-		return override
+// hostLogin caches the result of asking gh who is authenticated for one host.
+type hostLogin struct {
+	login string
+	err   error
+}
+
+// resolveLandStrategies resolves the effective strategy for every repo once, so
+// preflight and landing agree and gh is not asked repeatedly. values are
+// "merge" or "pr"; notes names inconclusive auto checks that fell back to pr.
+func resolveLandStrategies(ctx context.Context, runner git.Runner, gh remote.Runner, sp *state.Space, override string) ([]string, []string, error) {
+	strategies := make([]string, len(sp.Repos))
+	var notes []string
+	logins := make(map[string]hostLogin)
+	for i, r := range sp.Repos {
+		if r.Symlink || r.ReadOnly {
+			continue
+		}
+		val := override
+		if val == "" {
+			v, found, err := runner.ConfigGet(r.RepoPath, "wtg.landStrategy")
+			if err != nil {
+				return nil, nil, fmt.Errorf("read wtg.landStrategy for %s: %w", r.Name, err)
+			}
+			if found {
+				val = v
+			} else {
+				val = "pr"
+			}
+		}
+		switch val {
+		case "merge", "pr":
+			strategies[i] = val
+		case "auto":
+			s, note := resolveAutoStrategy(ctx, runner, gh, r, logins)
+			strategies[i] = s
+			if note != "" {
+				notes = append(notes, fmt.Sprintf("%s: %s", r.Name, note))
+			}
+		default:
+			return nil, nil, fmt.Errorf("unknown wtg.landStrategy %q for %s: use \"merge\", \"pr\", or \"auto\"", val, r.Name)
+		}
 	}
-	val, found, _ := runner.ConfigGet(repoPath, "wtg.landStrategy")
-	if found && (val == "merge" || val == "pr") {
-		return val
+	return strategies, notes, nil
+}
+
+// resolveAutoStrategy resolves wtg.landStrategy=auto for one repo. Non-GitHub
+// hosts use merge (the pr strategy needs GitHub); GitHub asks gh once per host
+// who is authenticated and uses merge only when that user owns the repository.
+// Every inconclusive check falls back to pr and returns a note.
+func resolveAutoStrategy(ctx context.Context, runner git.Runner, gh remote.Runner, r state.RepoEntry, logins map[string]hostLogin) (string, string) {
+	remoteURL, err := runner.RemoteURL(r.WorktreePath, "origin")
+	if err != nil {
+		if remotes, remErr := runner.Remotes(r.WorktreePath); remErr == nil && !hasOriginRemote(remotes) {
+			return "merge", "" // landOne reports the missing remote and skips this repo
+		}
+		return "pr", fmt.Sprintf("wtg.landStrategy=auto: no origin remote (%v); using pr", err)
 	}
-	return "pr"
+	ownerRepo, host, ok := remote.ParseGitHubRemote(remoteURL)
+	if !ok {
+		if host != "" {
+			return "merge", ""
+		}
+		return "pr", "wtg.landStrategy=auto: cannot parse the origin remote; using pr"
+	}
+	owner, _, _ := strings.Cut(ownerRepo, "/")
+	cached, seen := logins[host]
+	if !seen {
+		if availErr := gh.Available(); availErr != nil {
+			cached = hostLogin{err: availErr}
+		} else if login, loginErr := gh.ViewerLogin(ctx, host); loginErr != nil {
+			cached = hostLogin{err: loginErr}
+		} else {
+			cached = hostLogin{login: login}
+		}
+		logins[host] = cached
+	}
+	if cached.err != nil {
+		return "pr", fmt.Sprintf("wtg.landStrategy=auto: cannot determine the GitHub user for %s (%v); using pr", host, cached.err)
+	}
+	if strings.EqualFold(cached.login, owner) {
+		return "merge", ""
+	}
+	return "pr", ""
 }
 
 // landOne performs the land operation for one repo.
-func landOne(ctx context.Context, runner git.Runner, gh remote.Runner, sp *state.Space, r state.RepoEntry, args SpaceLandArgs) landResult {
+func landOne(ctx context.Context, runner git.Runner, gh remote.Runner, sp *state.Space, r state.RepoEntry, strategy string, args SpaceLandArgs) landResult {
 	fail := func(format string, a ...any) landResult {
 		return landResult{opResult: opResult{r.Name, ui.SymFail, fmt.Sprintf(format, a...)}}
 	}
@@ -335,6 +562,20 @@ func landOne(ctx context.Context, runner git.Runner, gh remote.Runner, sp *state
 	}
 	if r.ReadOnly {
 		return warn(readOnlySkipMsg)
+	}
+
+	// A repo with no remote cannot be published: report the reason before any
+	// git plumbing runs (instead of failing on origin/<base>), and keep the
+	// other repos in the workspace landing.
+	remotes, err := runner.Remotes(r.WorktreePath)
+	if err != nil {
+		return fail("listing remotes: %v", err)
+	}
+	if len(remotes) == 0 {
+		return warn("skipped — no remote configured; wtg land cannot publish it")
+	}
+	if !hasOriginRemote(remotes) {
+		return warn("skipped — no origin remote configured; wtg land cannot publish it")
 	}
 
 	// Check worktree is on the expected branch.
@@ -373,8 +614,6 @@ func landOne(ctx context.Context, runner git.Runner, gh remote.Runner, sp *state
 	if ahead == 0 {
 		return landResult{opResult: opResult{r.Name, ui.SymSkipped, "nothing to land"}}
 	}
-
-	strategy := resolveStrategy(runner, r.RepoPath, args.Strategy)
 
 	uncommittedWarn := ""
 	if len(st.Files) > 0 {

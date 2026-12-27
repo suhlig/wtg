@@ -415,6 +415,8 @@ func TestRunRepoArchive_AmbiguousName(t *testing.T) {
 type fakeGH struct {
 	availableErr   error
 	authErr        error
+	viewerLogin    string
+	viewerErr      error
 	archived       map[string]bool  // slug -> already archived upstream
 	stateErr       map[string]error // slug -> IsArchived failure
 	archiveErr     map[string]error // slug -> Archive failure
@@ -439,6 +441,16 @@ func (f *fakeGH) Available() error { return f.availableErr }
 func (f *fakeGH) AuthStatus(_ context.Context, host string) error {
 	f.authHost = host
 	return f.authErr
+}
+
+func (f *fakeGH) ViewerLogin(_ context.Context, _ string) (string, error) {
+	if f.viewerErr != nil {
+		return "", f.viewerErr
+	}
+	if f.viewerLogin != "" {
+		return f.viewerLogin, nil
+	}
+	return "owner", nil
 }
 
 func (f *fakeGH) IsArchived(_ context.Context, _, ownerRepo string) (bool, error) {

@@ -36,7 +36,7 @@ wtg state forget old     # drop a hand-deleted workspace from the index
 
 `state.Space` moves into a private `.wtg` directory at the workspace root, mode `0750`, file mode `0600`. The schema is the existing `state.Space`, with `schema_version: 1` added; existing fields keep their names and `omitempty` rules, so a migrated file loads without a rewrite. The workspace is not a repository, so this is still user-local data under [ADR 0022](0022-no-tool-dependency.md): it is not tracked, pushed, or shared with collaborators.
 
-`.wtg` is excluded from `go.work` generation (it has no `go.mod`), from `always.files` and `always.secrets`, from any future copy-on-write seeding ([ADR 0043](0043-copy-on-write-seeding.md), rejected), and from repo discovery ([ADR 0005](0005-repository-discovery.md)). `wtg delete` removes the state file, then the directory if it is empty.
+`.wtg` is excluded from `go.work` generation (it has no `go.mod`), from `always.files` and `always.secrets`, from any future copy-on-write seeding ([ADR 0043](0043-copy-on-write-seeding.md), rejected), and from repo discovery ([ADR 0005](0005-repository-discovery.md)). `wtg delete` removes consented leftovers first, then the state file and the `.wtg` directory if it is empty, and then the workspace root. If removing the root fails, the workspace state (and its index entry) is saved again so a rerun can finish the deletion.
 
 ### D2. An XDG cache index preserves discovery and ADR 0004's warning (decided)
 

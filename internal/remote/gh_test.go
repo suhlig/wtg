@@ -32,6 +32,8 @@ case "$1 $2" in
     printf '%s\n' "$GH_VIEW_JSON" ;;
   "pr list")
     printf '%s\n' "$GH_PR_LIST_JSON" ;;
+  "api user")
+    printf '%s\n' "$GH_API_USER" ;;
 esac
 exit "${GH_MUTATE_EXIT:-0}"
 `
@@ -76,6 +78,27 @@ func TestSystemRunnerAuthStatusUnauthenticated(t *testing.T) {
 	err := NewSystemRunner(nil).AuthStatus(context.Background(), GitHubHost)
 	if err == nil || !strings.Contains(err.Error(), "not authenticated") {
 		t.Errorf("expected authentication error, got: %v", err)
+	}
+}
+
+func TestSystemRunnerViewerLogin(t *testing.T) {
+	calls := installFakeGH(t)
+	t.Setenv("GH_API_USER", "octocat")
+	login, err := NewSystemRunner(nil).ViewerLogin(context.Background(), GitHubHost)
+	if err != nil {
+		t.Fatalf("ViewerLogin: %v", err)
+	}
+	if login != "octocat" {
+		t.Errorf("login = %q, want octocat", login)
+	}
+	assertCall(t, calls(), "HOST=github.com api user --jq .login")
+}
+
+func TestSystemRunnerViewerLoginEmpty(t *testing.T) {
+	installFakeGH(t)
+	t.Setenv("GH_API_USER", "")
+	if _, err := NewSystemRunner(nil).ViewerLogin(context.Background(), GitHubHost); err == nil {
+		t.Error("an empty login must be an error")
 	}
 }
 

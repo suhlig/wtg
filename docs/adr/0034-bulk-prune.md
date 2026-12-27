@@ -15,15 +15,17 @@ Find and remove workspaces whose work is already in their base branches, safely,
 ## Intent
 
 ```sh
-wtg prune --dry-run
-wtg prune --min-age 24h
+wtg prune --all --dry-run
+wtg prune --all --min-age 24h
 wtg prune my-feature other-feature
-wtg prune --delete-branch
+wtg prune --all --delete-branch
 ```
 
 ## Decisions
 
 ### D1. A candidate is a workspace whose every branch member is integrated (decided)
+
+Workspaces are selected explicitly: one or more names, or `--all` for every known workspace. Running with neither is an error, and `--all` cannot be combined with names. Bulk removal is therefore always a named decision, never a side effect of forgetting the arguments.
 
 A workspace is a prune candidate when every repo that carries a workspace branch is integrated into its effective base, the worktrees are clean, and no branch has commits that exist only locally. Symlinks (`always.repos`) and read-only members ([ADR 0024](0024-read-only-workspace-members.md)) are ignored: they have no workspace branch to integrate. A repo with a changed `always.secrets` copy is kept, exactly as `wtg delete` keeps it.
 
@@ -40,13 +42,15 @@ The local checks, in order, mirror worktrunk's model and are all read-only git c
 
 Only when all six are inconclusive does wtg consult `gh` for a merged PR, and only with `--check-pr`; `--offline` forbids the network entirely. The merged-PR check already exists in `internal/cmd/delete.go`; this ADR reuses it rather than duplicating the logic.
 
-### D3. `--min-age` defaults to 24 hours (decided)
+### D3. `--min-age` defaults to 24 hours and lowering it needs `--any-age` (decided)
 
-A workspace created from the default branch and immediately landed can look “integrated” because its branch points at the same commit. Prune skips workspaces younger than `--min-age` (default `24h`; `0` disables the guard). Age is taken from `Space.CreatedAt`, which state already records. Unlike worktrunk, a branch without a worktree is not a candidate: wtg prunes workspaces, not arbitrary branches.
+A workspace created from the default branch and immediately landed can look “integrated” because its branch points at the same commit. Prune skips workspaces younger than `--min-age` (default `24h`). Age is taken from `Space.CreatedAt`, which state already records. Unlike worktrunk, a branch without a worktree is not a candidate: wtg prunes workspaces, not arbitrary branches.
+
+The guard is a separate consent, never waived by `--yes`: `--min-age` may be raised freely, but a value below the 24 h default (including `0`, which is rejected in favour of the flag) requires `--any-age`, which disables the guard for the run. Without `--any-age`, young workspaces are simply skipped (`kept — younger than 24h`) and the exit status stays zero, as D7 already says. An agent must not pass `--any-age` without the owner's explicit request (`skills/wtg/SKILL.md`).
 
 ### D4. Nothing destructive happens without the existing safety gates (decided)
 
-`prune` calls the same per-repo warning and confirmation code as `delete`, and honours `--yes` only where `delete` does. It never force-deletes a branch (`-D` is not exposed). `--delete-branch` and `--no-delete-branch` map to `delete -d` and the default. A declined prompt exits non-zero, so `wtg prune && …` stops.
+`prune` calls the same per-repo warning and confirmation code as `delete`, and honours `--yes` only where `delete` does. It never force-deletes a branch (`-D` is not exposed). `--delete-branch` and `--no-delete-branch` map to `delete -d` and the default. A declined prompt exits non-zero, so `wtg prune && …` stops. `--all` selects every workspace; `--any-age` is the only way to lower or disable the age guard, and `--yes` never implies it.
 
 ### D5. `--dry-run` is the first implementation (decided)
 

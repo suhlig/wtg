@@ -16,7 +16,7 @@ Evaluated per-repo during `wtg new` and `wtg add`:
 
 | Branch state in repo | Action |
 |---|---|
-| Does not exist | Create from HEAD of the repo's default branch |
+| Does not exist | Create from the local base (HEAD of the main clone); when the checked-out base is strictly behind `origin/<base>`, start from `origin/<base>` instead and say so, and warn when the two have diverged. An explicit `--base` wins |
 | Exists, not checked out anywhere | Check out in the new worktree (do not reset) |
 | Exists, already checked out in another worktree | **Error** — git does not allow two worktrees on the same branch |
 | Exists in some repos, not others | Create where missing, use existing where present |

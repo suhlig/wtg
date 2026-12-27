@@ -14,6 +14,41 @@ func commitFile(t *testing.T, repo *testhelper.Repo, path, content, msg string) 
 	repo.GitCmd("commit", "-m", msg)
 }
 
+func TestCheckLocalIntegration_DefaultBaseAndLocalBranch(t *testing.T) {
+	t.Parallel()
+	repo := testhelper.Init(t) // local-only repo, no remote
+	repo.CreateBranch("feature")
+	repo.GitCmd("checkout", "feature")
+	commitFile(t, repo, "feature.txt", "feature\n", "feature change")
+	repo.GitCmd("checkout", "main")
+	repo.GitCmd("merge", "--ff-only", "feature")
+
+	base, reason, ok, err := runner().CheckLocalIntegration(repo.Path, "", "refs/heads/feature")
+	if err != nil {
+		t.Fatalf("CheckLocalIntegration: %v", err)
+	}
+	if !ok || base != "main" || reason != "branch tip equals base tip" {
+		t.Errorf("got base=%q reason=%q ok=%v; want main/tip equals base tip/true", base, reason, ok)
+	}
+}
+
+func TestCheckLocalIntegration_NotIntegrated(t *testing.T) {
+	t.Parallel()
+	repo := testhelper.Init(t)
+	repo.CreateBranch("feature")
+	repo.GitCmd("checkout", "feature")
+	commitFile(t, repo, "feature.txt", "feature\n", "feature change")
+	repo.GitCmd("checkout", "main")
+
+	_, _, ok, err := runner().CheckLocalIntegration(repo.Path, "main", "refs/heads/feature")
+	if err != nil {
+		t.Fatalf("CheckLocalIntegration: %v", err)
+	}
+	if ok {
+		t.Error("an unmerged feature branch must not be reported as integrated")
+	}
+}
+
 func TestCheckIntegrated_TipEqualsBaseTip(t *testing.T) {
 	t.Parallel()
 	repo := testhelper.Init(t)

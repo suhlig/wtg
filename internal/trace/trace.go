@@ -177,7 +177,7 @@ func ClassifyGH(args []string) bool {
 	}
 	key := args[0] + " " + args[1]
 	switch key {
-	case "pr list", "pr view", "repo view", "auth status":
+	case "pr list", "pr view", "repo view", "auth status", "api user":
 		return true
 	}
 	return false

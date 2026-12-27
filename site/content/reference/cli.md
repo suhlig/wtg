@@ -508,17 +508,23 @@ branch recorded at new/add time (--base origin/&lt;branch&gt;), else the repo's
 default branch.
 
 Strategy is read from git config wtg.landStrategy (per-clone or via an
-includeIf rule in ~/.gitconfig). The command-line flag overrides it.
-When no setting is found, "pr" is used.
+includeIf rule in ~/.gitconfig) and may be "merge", "pr", or "auto". The
+command-line flag overrides it. When no setting is found, "pr" is used.
+"auto" uses "merge" for non-GitHub hosts and, for GitHub, asks gh which
+user is authenticated: "merge" when the remote owner is that user, "pr"
+otherwise or when the check is inconclusive.
 
 After all PRs are created, each one is updated with a sibling block
 listing the other PRs in the workspace (use --no-link to suppress).
 
 --delete runs wtg delete on the workspace when nothing needs attention,
-leaving every branch in place. --delete-remote-branch removes origin/&lt;branch&gt;
+leaving every branch in place. git config wtg.landDelete true makes that the
+default when every branch-carrying repo's clone resolves it true; --no-delete
+keeps the workspace instead. --delete-remote-branch removes origin/&lt;branch&gt;
 after a merge-landing, where the commits are on the base branch already.
---delete-leftovers applies to that delete and requires --delete; it consents
-to removing leftover entries in the workspace root.
+--delete-leftovers applies to that delete and requires effective deletion
+(--delete or wtg.landDelete); it consents to removing leftover entries in
+the workspace root.
 
 The workspace argument is optional when run from inside a workspace.
 
@@ -531,6 +537,7 @@ The workspace argument is optional when run from inside a workspace.
 | `--delete-remote-branch` |  |  | after a merge-landing, delete origin/&lt;branch&gt; (merge strategy only) |
 | `--draft` |  |  | create pull requests as drafts (pr strategy only) |
 | `--format` |  | `table` | output format: table or json |
+| `--no-delete` |  |  | keep the workspace even when wtg.landDelete is set |
 | `--no-link` |  |  | skip linking sibling pull requests |
 | `--strategy` |  |  | override land strategy for all repos ("merge" or "pr") |
 
@@ -539,7 +546,7 @@ The workspace argument is optional when run from inside a workspace.
 **remove workspaces whose work is already integrated into their base**
 
 ```sh
-wtg prune [flags] [<workspace>...]
+wtg prune [flags] [<workspace>...] --all
 ```
 
 Finds workspaces whose branch members are integrated into their effective base
@@ -547,11 +554,13 @@ branch (locally, or with --check-pr via a merged pull request), whose worktrees
 have no uncommitted changes, and whose branches have no commits that exist only
 locally. Integrated workspaces younger than --min-age are skipped.
 
-Without workspace arguments every known workspace is considered. A candidate
-is removed like "wtg delete": worktrees and the workspace state are removed;
-branches are kept unless --delete-branch is given (--no-delete-branch is the
-default). --offline forbids all network checks; --yes answers the same
-confirmation prompts delete would ask.
+Name one or more workspaces, or pass --all to consider every known workspace.
+A candidate is removed like "wtg delete": worktrees and the workspace state
+are removed; branches are kept unless --delete-branch is given
+(--no-delete-branch is the default). --offline forbids all network checks;
+--yes answers the same confirmation prompts delete would ask. Removing the
+minimum-age guard (--min-age below 24h or --any-age) needs --any-age; --yes
+never implies it.
 
 Before removing anything, prune reports each candidate workspace's local
 branches that are neither integrated into their effective base nor on a
@@ -565,11 +574,13 @@ leftovers needs --delete-leftovers and a workspace with kept branches needs
 
 | Flag | Alias | Default | Description |
 |------|-------|---------|-------------|
+| `--all` |  |  | consider every known workspace (required when no workspace is named) |
+| `--any-age` |  |  | prune workspaces of any age (disables the minimum-age guard; never implied by --yes) |
 | `--check-pr` |  |  | ask gh for a merged pull request when local integration checks are inconclusive |
 | `--delete-branch` |  |  | also delete each workspace branch (like delete -d) |
 | `--delete-leftovers` |  |  | delete leftover entries in pruned workspace roots without asking (never implied by --yes) |
 | `--format` |  | `table` | output format: table or json |
-| `--min-age` |  | `24h0m0s` | skip workspaces created more recently than this (0 disables) |
+| `--min-age` |  | `24h0m0s` | skip workspaces created more recently than this (at least 24h unless --any-age) |
 | `--no-delete-branch` |  |  | keep workspace branches (the default) |
 | `--no-record` |  |  | do not record kept branches in the user-local ledger |
 | `--offline` |  |  | do not query the remote (no gh calls) |

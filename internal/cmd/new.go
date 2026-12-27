@@ -195,6 +195,7 @@ func RunSpaceNew(cfg *config.Config, runner git.Runner, args SpaceNewArgs, out i
 	if err := classifyBranchTargets(runner, targets, branch); err != nil {
 		return err
 	}
+	preferFreshBase(runner, targets, args.Base, out)
 
 	// Pre-flight, before anything is created: resolve every read-only ref
 	// (ADR 0024 E1). Nothing of this workspace exists yet, so the members whose

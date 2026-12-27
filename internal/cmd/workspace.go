@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path"
@@ -29,6 +30,7 @@ type repoTarget struct {
 	worktreePath string // absolute path for the new worktree or symlink
 	createBranch bool   // whether to create a new branch (set during pre-flight)
 	remoteBase   string // set when branch exists only on remote; used as start point for WorktreeAdd
+	freshBase    string // origin/<base> chosen when the local base is behind it
 	symlink      bool   // true if this entry should be a symlink to the main clone, not a worktree
 
 	// base is the branch the worktree branch is cut from, recorded in state when
@@ -272,6 +274,37 @@ func classifyBranchTargets(runner git.Runner, targets []*repoTarget, branch stri
 	return nil
 }
 
+// preferFreshBase picks origin/<base> as the start point for a new branch when
+// the main clone's checked-out base branch is strictly behind it (so the update
+// is a fast-forward) and warns when the two have diverged. An explicit --base
+// always wins, and existing branches are never moved. This keeps `wtg new` and
+// `wtg add` from cutting from a stale local base after a direct-push landing.
+func preferFreshBase(runner git.Runner, targets []*repoTarget, explicitBase string, out io.Writer) {
+	if explicitBase != "" {
+		return
+	}
+	for _, t := range targets {
+		if !t.createBranch || t.readOnly || t.symlink || t.remoteBase != "" {
+			continue
+		}
+		branch, ahead, behind, ok, err := runner.LocalBaseStatus(t.repoPath)
+		if err != nil || !ok || behind == 0 {
+			continue
+		}
+		if out == nil {
+			out = io.Discard
+		}
+		if ahead > 0 {
+			_, _ = fmt.Fprintf(out, "%s %s: local %s and origin/%s have diverged (%d ahead, %d behind); branching from local %s\n",
+				ui.SymWarn, t.name, branch, branch, ahead, behind, branch)
+			continue
+		}
+		t.freshBase = "origin/" + branch
+		_, _ = fmt.Fprintf(out, "%s %s: local %s is %d commit(s) behind origin/%s; branching from origin/%s\n",
+			ui.SymWarn, t.name, branch, behind, branch, branch)
+	}
+}
+
 // detectGoMods reports which targets have a go.mod in their checkout.
 // Symlink targets are excluded: they point to the shared main clone and are
 // not feature-branch worktrees, so including them in go.work would be incorrect.
@@ -399,6 +432,8 @@ func worktreeStep(runner git.Runner, t *repoTarget, branch, base string, fsys ..
 			effectiveBase := base
 			if t.remoteBase != "" {
 				effectiveBase = t.remoteBase
+			} else if t.freshBase != "" {
+				effectiveBase = t.freshBase
 			}
 			if err := runner.WorktreeAdd(t.repoPath, t.worktreePath, branch, effectiveBase, t.createBranch); err != nil {
 				// Clean up the dir we just created; ignore error (may not be empty
@@ -682,6 +717,7 @@ func deleteOne(runner git.Runner, r state.RepoEntry, branch string, deleteBranch
 	// and absent for a never-pushed branch, so the check is made here and the
 	// branch is then deleted with -D.
 	forceDelete := forceBranch
+	localNote := ""
 	if !forceBranch {
 		n, err := runner.CommitsOnNoRemote(r.RepoPath, "refs/heads/"+branch)
 		if err != nil {
@@ -689,16 +725,26 @@ func deleteOne(runner git.Runner, r state.RepoEntry, branch string, deleteBranch
 		}
 		// A merged PR puts the work upstream even when the commits are not an
 		// ancestor of the branch (squash and rebase merges), which is the one
-		// case CommitsOnNoRemote cannot see (ADR 0019 D12).
+		// case CommitsOnNoRemote cannot see (ADR 0019 D12). Local integration
+		// into the base branch is the equivalent escape hatch for a repository
+		// with no remote at all (ADR 0034 D2 checks).
 		if n > 0 && landedPR == "" {
-			return ui.SymWarn, fmt.Sprintf("worktree removed, branch not deleted: %d commit(s) exist on no remote (use -D to delete anyway)", n)
+			if baseUsed, reason, ok, checkErr := runner.CheckLocalIntegration(r.RepoPath, r.Base, "refs/heads/"+branch); checkErr == nil && ok {
+				localNote = fmt.Sprintf(" (integrated into %s: %s)", baseUsed, reason)
+			} else {
+				remotes, remErr := runner.Remotes(r.RepoPath)
+				if remErr == nil && len(remotes) == 0 {
+					return ui.SymWarn, fmt.Sprintf("worktree removed, branch not deleted: %d commit(s) exist only locally (no remote configured); use -D to delete anyway", n)
+				}
+				return ui.SymWarn, fmt.Sprintf("worktree removed, branch not deleted: %d commit(s) exist on no remote (use -D to delete anyway)", n)
+			}
 		}
 		forceDelete = true
 	}
 	if err := runner.BranchDelete(r.RepoPath, branch, forceDelete); err != nil {
 		return ui.SymWarn, fmt.Sprintf("worktree removed, branch not deleted: %v", err)
 	}
-	msg, planMsg := removedMsg+", branch deleted", removedPlan+" and delete branch"
+	msg, planMsg := removedMsg+", branch deleted"+localNote, removedPlan+" and delete branch"+localNote
 	if landedPR != "" {
 		msg += " (PR " + landedPR + " merged)"
 		planMsg += " (PR " + landedPR + " merged)"

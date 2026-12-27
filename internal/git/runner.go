@@ -84,6 +84,12 @@ type Runner interface {
 	// baseRef using local checks (ADR 0034 D2). On success reason names the
 	// check that matched.
 	CheckIntegrated(repoPath, baseRef, branchRef string) (reason string, integrated bool, err error)
+	// CheckLocalIntegration reports whether branchRef's work is already in the
+	// repository's local base branch, using base when given or the default
+	// branch otherwise. It prefers refs/heads/<base> and falls back to
+	// origin/<base>, then runs CheckIntegrated. Used by `wtg delete -d` when a
+	// branch's commits exist on no remote (a local-only repository).
+	CheckLocalIntegration(repoPath, base, branchRef string) (baseUsed, reason string, integrated bool, err error)
 	// LocalBranches lists local branch names (git for-each-ref refs/heads).
 	LocalBranches(repoPath string) ([]string, error)
 	// SymbolicRef returns the ref that ref points at (git symbolic-ref).
@@ -152,9 +158,18 @@ type Runner interface {
 	// count means the commits exist only in this clone. Used by `wtg delete`
 	// (docs/adr/0019-workspace-land.md D11).
 	CommitsOnNoRemote(repoPath, ref string) (int, error)
+	// LocalBaseStatus compares the branch checked out in repoPath with
+	// origin/<branch>. ok is false when it is detached, the remote-tracking ref
+	// does not resolve, or the check fails. ahead/behind are commit counts.
+	// Used by `wtg new`/`wtg add` to start a new branch from a fresh base.
+	LocalBaseStatus(repoPath string) (branch string, ahead, behind int, ok bool, err error)
 	// ConfigGet reads a git config key from repoPath. found is false when
 	// the key is absent (exit 1); other errors are real errors.
 	ConfigGet(repoPath, key string) (value string, found bool, err error)
+	// ConfigGetBool reads a boolean git config key with git's own -bool syntax
+	// (git config --bool --get). found is false when the key is absent; an
+	// invalid boolean value is an error.
+	ConfigGetBool(repoPath, key string) (value, found bool, err error)
 	// ConfigSet writes a key in the repo clone's local git config.
 	ConfigSet(repoPath, key, value string) error
 	// ConfigUnset removes a key from the repo clone's local git config. It is

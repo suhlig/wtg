@@ -260,6 +260,7 @@ func RunSpaceAdd(cfg *config.Config, runner git.Runner, args SpaceAddArgs, out i
 		if err := classifyBranchTargets(runner, branchTargets, sp.Branch); err != nil {
 			return err
 		}
+		preferFreshBase(runner, branchTargets, args.Base, out)
 	}
 
 	allNew := make([]*repoTarget, 0, len(upgradeTargets)+len(promotionTargets)+len(adoptTargets)+len(newTargets))

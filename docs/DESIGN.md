@@ -67,4 +67,5 @@ Work a decision deliberately left out, collected in one place instead of buried 
 - **External link check** in the Pages workflow, which Zola's `check` used to do ([ADR 0028](adr/0028-hugo-docs-site-generator.md) D5, Follow-ups).
 - **Internal anchor check** in the link render hook, if more pages link to anchors ([ADR 0028](adr/0028-hugo-docs-site-generator.md), Follow-ups).
 - **Drop the `gorilla/websocket` pin** in `go.mod` once Hugo requires a fixed version ([ADR 0028](adr/0028-hugo-docs-site-generator.md) D3).
+- **`--local` landing for local-only repositories**, which would fast-forward a local base branch without touching a remote; today `wtg land` reports them per repo and skips them ([ADR 0019](adr/0019-workspace-land.md) Follow-ups).
 

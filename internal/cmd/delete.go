@@ -411,16 +411,8 @@ func RunSpaceDelete(ctx context.Context, cfg *config.Config, runner git.Runner, 
 		}
 	}
 
-	// Remove the workspace's own state file (and .wtg if empty) before the
-	// root, so the root can be removed cleanly (ADR 0045 D1).
-	if err := state.Delete(args.Name, f); err != nil {
-		if jsonMode {
-			_ = writeJSON(out, doc)
-		}
-		return err
-	}
-
-	// Remove the consented leftover entries before the root (ADR 0047 D4).
+	// Remove the consented leftover entries before the state so a failure here
+	// keeps the workspace registered and resumable (ADR 0047 D4).
 	if leftoverConsent && len(leftovers) > 0 {
 		if err := removeLeftoverEntries(leftovers, f); err != nil {
 			doc.Attention = append(doc.Attention, err.Error())
@@ -431,15 +423,30 @@ func RunSpaceDelete(ctx context.Context, cfg *config.Config, runner git.Runner, 
 		}
 	}
 
-	// Remove the space root directory (ADR 0047 D7: never report success while
-	// the root remains).
-	if err := f.Remove(sp.Path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		err = fmt.Errorf("could not remove workspace root %s: %v; remove remaining entries manually or pass --delete-leftovers", sp.Path, err)
-		doc.Attention = append(doc.Attention, err.Error())
+	// Remove the workspace's own state file (and .wtg if empty) before the
+	// root, so the root can be removed cleanly (ADR 0045 D1).
+	if err := state.Delete(args.Name, f); err != nil {
 		if jsonMode {
 			_ = writeJSON(out, doc)
 		}
 		return err
+	}
+
+	// Remove the space root directory (ADR 0047 D7: never report success while
+	// the root remains). When the removal fails, restore the state so a rerun
+	// can finish the deletion instead of finding "space not found".
+	if err := f.Remove(sp.Path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		var rootErr error
+		if restoreErr := state.Save(sp, f); restoreErr != nil {
+			rootErr = fmt.Errorf("could not remove workspace root %s: %v; restoring the workspace state also failed: %v; remove remaining entries manually", sp.Path, err, restoreErr)
+		} else {
+			rootErr = fmt.Errorf("could not remove workspace root %s: %v; remove remaining entries manually or pass --delete-leftovers", sp.Path, err)
+		}
+		doc.Attention = append(doc.Attention, rootErr.Error())
+		if jsonMode {
+			_ = writeJSON(out, doc)
+		}
+		return rootErr
 	}
 
 	// Record branches that remain and are still close-out candidates

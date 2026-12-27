@@ -67,6 +67,9 @@ type Runner interface {
 	Available() error
 	// AuthStatus verifies gh is authenticated for host.
 	AuthStatus(ctx context.Context, host string) error
+	// ViewerLogin returns the login of the user gh is authenticated as on host.
+	// Used by `wtg land` to resolve wtg.landStrategy=auto against a repo's owner.
+	ViewerLogin(ctx context.Context, host string) (string, error)
 	// IsArchived reports whether ownerRepo is already archived on host. It is
 	// the read-only check that makes the archive idempotent.
 	IsArchived(ctx context.Context, host, ownerRepo string) (bool, error)
@@ -178,6 +181,19 @@ func (s *SystemRunner) AuthStatus(ctx context.Context, host string) error {
 			host, host, strings.TrimSpace(string(out)))
 	}
 	return nil
+}
+
+// ViewerLogin returns the login of the user gh is authenticated as on host.
+func (s *SystemRunner) ViewerLogin(ctx context.Context, host string) (string, error) {
+	out, err := s.ghOutput(ctx, host, "api", "user", "--jq", ".login")
+	if err != nil {
+		return "", fmt.Errorf("gh api user failed:\n%s", strings.TrimSpace(string(out)))
+	}
+	login := strings.TrimSpace(string(out))
+	if login == "" {
+		return "", fmt.Errorf("gh api user returned an empty login")
+	}
+	return login, nil
 }
 
 // IsArchived reports whether ownerRepo is already archived on host.

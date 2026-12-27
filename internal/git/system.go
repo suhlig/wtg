@@ -544,6 +544,47 @@ func (r *SystemRunner) ConfigGet(repoPath, key string) (string, bool, error) {
 	return out, true, nil
 }
 
+// ConfigGetBool reads a boolean git config key using git's own bool syntax.
+// found is false when the key is absent (exit 1); an invalid value is an error.
+func (r *SystemRunner) ConfigGetBool(repoPath, key string) (value, found bool, err error) {
+	out, err := r.run(repoPath, "config", "--bool", "--get", key)
+	if err != nil {
+		if exitCode(err) == 1 {
+			return false, false, nil
+		}
+		return false, false, err
+	}
+	switch strings.TrimSpace(out) {
+	case "true":
+		return true, true, nil
+	case "false":
+		return false, true, nil
+	}
+	return false, false, fmt.Errorf("parse git config --bool %s: unexpected %q", key, out)
+}
+
+// LocalBaseStatus compares the branch checked out in repoPath with its
+// origin/<branch> remote-tracking ref. ok is false when HEAD is detached or
+// the remote-tracking ref does not resolve.
+func (r *SystemRunner) LocalBaseStatus(repoPath string) (branch string, ahead, behind int, ok bool, err error) {
+	st, err := r.Status(repoPath)
+	if err != nil {
+		return "", 0, 0, false, err
+	}
+	if st.Branch == "" {
+		return "", 0, 0, false, nil
+	}
+	remoteRef := "refs/remotes/origin/" + st.Branch
+	if _, err := r.ResolveRef(repoPath, remoteRef); err != nil {
+		return st.Branch, 0, 0, false, nil
+	}
+	ahead, behind, err = r.RevListCount(repoPath, "refs/heads/"+st.Branch, remoteRef)
+	if err != nil {
+		return st.Branch, 0, 0, false, err
+	}
+	return st.Branch, ahead, behind, true, nil
+}
+
 // ConfigSet writes a key into the repo clone's local git config.
 func (r *SystemRunner) ConfigSet(repoPath, key, value string) error {
 	_, err := r.run(repoPath, "config", "--local", key, value)

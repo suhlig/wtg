@@ -45,7 +45,10 @@ type testRunner struct {
 	commitsAheadFn          func(repoPath, base, branch string) (int, error)
 	lastCommitDateFn        func(repoPath, rev string) (time.Time, error)
 	commitsOnNoRemoteFn     func(repoPath, ref string) (int, error)
+	localBaseStatusFn       func(repoPath string) (string, int, int, bool, error)
+	checkLocalIntegrateFn   func(repoPath, base, branchRef string) (string, string, bool, error)
 	configGetFn             func(repoPath, key string) (string, bool, error)
+	configGetBoolFn         func(repoPath, key string) (bool, bool, error)
 	configSetFn             func(repoPath, key, value string) error
 	configUnsetFn           func(repoPath, key string) error
 	localBranchesFn         func(repoPath string) ([]string, error)
@@ -309,6 +312,27 @@ func (r *testRunner) ConfigGet(repoPath, key string) (string, bool, error) {
 		return "", false, nil // default: key not set
 	}
 	return r.configGetFn(repoPath, key)
+}
+
+func (r *testRunner) ConfigGetBool(repoPath, key string) (bool, bool, error) {
+	if r.configGetBoolFn == nil {
+		return false, false, nil // default: key not set
+	}
+	return r.configGetBoolFn(repoPath, key)
+}
+
+func (r *testRunner) LocalBaseStatus(repoPath string) (string, int, int, bool, error) {
+	if r.localBaseStatusFn == nil {
+		return "", 0, 0, false, nil // default: no comparison
+	}
+	return r.localBaseStatusFn(repoPath)
+}
+
+func (r *testRunner) CheckLocalIntegration(repoPath, base, branchRef string) (string, string, bool, error) {
+	if r.checkLocalIntegrateFn == nil {
+		return "", "", false, nil // default: not integrated
+	}
+	return r.checkLocalIntegrateFn(repoPath, base, branchRef)
 }
 
 func (r *testRunner) ConfigSet(repoPath, key, value string) error {

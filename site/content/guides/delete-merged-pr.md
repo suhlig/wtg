@@ -39,6 +39,12 @@ The lookup never makes `delete` less safe. The branch is kept, as `-d` would wit
 
 In those cases `wtg delete -D` is the way out once you have looked at what would be lost.
 
+## Local-only repositories
+
+When the branch's commits exist on no remote and no merged PR is found, `-d` also accepts integration into the repository's local base branch, using the same six local checks as `wtg prune`: branch tip equals base, ancestry, empty diff, equal tree, clean simulated merge, or a matching patch-id. A branch merged locally into `main` in a repository with no remote at all is therefore deleted without `-D`, and the row names the matched check. If it is not integrated, the refusal says `exist only locally (no remote configured)`.
+
+{{< transcript id="delete-local-merged" step="1" >}}
+
 ### What you have now
 
 The workspace and its branches are gone from your machine, and the merged work is on `main`.

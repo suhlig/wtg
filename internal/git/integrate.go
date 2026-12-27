@@ -78,6 +78,44 @@ func (r *SystemRunner) CheckIntegrated(repoPath, baseRef, branchRef string) (str
 	return "changes not in base", false, nil
 }
 
+// CheckLocalIntegration reports whether branchRef's work is already in the
+// repository's local base branch. base may be empty, in which case the repo's
+// default branch is used. The local branch ref is preferred and
+// origin/<base> is the fallback. A base that cannot be resolved or determined
+// is reported as not integrated, never as an error, so callers keep the
+// branch conservatively.
+func (r *SystemRunner) CheckLocalIntegration(repoPath, base, branchRef string) (baseUsed, reason string, integrated bool, err error) {
+	if base == "" {
+		base, err = r.DefaultBranch(repoPath)
+		if err != nil {
+			return "", "", false, nil
+		}
+	}
+	candidates := []string{"refs/heads/" + base, "refs/remotes/origin/" + base}
+	var lastReason string
+	resolved := false
+	for _, ref := range candidates {
+		if _, resolveErr := r.ResolveRef(repoPath, ref); resolveErr != nil {
+			continue
+		}
+		resolved = true
+		r, ok, checkErr := r.CheckIntegrated(repoPath, ref, branchRef)
+		if checkErr != nil {
+			return base, "", false, checkErr
+		}
+		if ok {
+			return base, r, true, nil
+		}
+		if lastReason == "" {
+			lastReason = r
+		}
+	}
+	if !resolved {
+		return "", "", false, nil
+	}
+	return base, lastReason, false, nil
+}
+
 func (r *SystemRunner) diffEmpty(repoPath, a, b string) (bool, error) {
 	_, err := r.run(repoPath, "diff", "--quiet", a+"..."+b)
 	if err == nil {

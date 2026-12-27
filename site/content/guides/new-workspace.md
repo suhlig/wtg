@@ -17,6 +17,10 @@ Create a new workspace named `my-feature` containing linked worktrees for `api` 
 
 `wtg` creates a linked worktree for each repository on the feature branch, and generates a `go.work` file in the workspace root.
 
+If a repo's main clone is on a local base branch that is strictly behind `origin/<base>` (for example after a direct-push landing), wtg branches from `origin/<base>` instead and says so; if the two have diverged it warns and keeps the local base. An explicit `--base` always wins.
+
+{{< transcript id="fresh-base" step="1" >}}
+
 ## 2. Navigating to the Workspace
 
 Find the absolute path to your new workspace:

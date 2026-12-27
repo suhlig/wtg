@@ -51,7 +51,7 @@ Without a terminal, cleanup refuses to remove leftovers unless `--delete-leftove
 
 ### D7. Exit status and output make refusal unambiguous (decided)
 
-When leftovers stop a cleanup, `delete`, `land --delete`, and `prune` exit non-zero and never report success while the root remains. The output names the paths and says how to proceed: delete them manually, or pass `--delete-leftovers`. `--dry-run` lists the leftovers and says it would ask or would delete them with the flag; it never prompts and never removes anything ([ADR 0021](0021-dry-run.md)). Removal goes through `trace.FS`, so `--summary` records it ([ADR 0020](0020-command-summary.md)).
+When leftovers stop a cleanup, `delete`, `land --delete`, and `prune` exit non-zero and never report success while the root remains. The output names the paths and says how to proceed: delete them manually, or pass `--delete-leftovers`. `--dry-run` lists the leftovers and says it would ask or would delete them with the flag; it never prompts and never removes anything ([ADR 0021](0021-dry-run.md)). Removal goes through `trace.FS`, so `--summary` records it ([ADR 0020](0020-command-summary.md)). Consented leftover removal happens before the workspace state is deleted, and if removing the root still fails afterwards (a leftover appeared, or the filesystem refused), the workspace state and index entry are saved again, so a rerun finishes the deletion instead of answering `space not found`; leftovers that were already removed need no second consent.
 
 ### D8. Agent guidance is part of the change (decided)
 

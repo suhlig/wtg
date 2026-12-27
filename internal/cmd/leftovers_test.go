@@ -269,8 +269,11 @@ func TestRunSpaceDelete_Leftovers_DryRunListsAndPlans(t *testing.T) {
 }
 
 func TestLandCommand_DeleteLeftoversRequiresDelete(t *testing.T) {
-	err := LandCommand(nil, nil).Run(t.Context(), []string{"land", "--delete-leftovers"})
-	if err == nil || !strings.Contains(err.Error(), "requires --delete") {
-		t.Fatalf("expected --delete-leftovers to require --delete, got %v", err)
+	isolateState(t)
+	spacePath := t.TempDir()
+	makeSpace(t, "feat", "feat", spacePath, []string{"github.com/owner/api"}, t.TempDir())
+	err := LandCommand(landRunner(), &fakeGH{}).Run(t.Context(), []string{"land", "feat", "--delete-leftovers", "--no-link"})
+	if err == nil || !strings.Contains(err.Error(), "requires workspace deletion") {
+		t.Fatalf("expected --delete-leftovers to require workspace deletion, got %v", err)
 	}
 }

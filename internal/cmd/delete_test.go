@@ -197,6 +197,76 @@ func TestRunSpaceDelete_DeleteBranch(t *testing.T) {
 	}
 }
 
+// failingRootFS makes Remove fail for one path (the workspace root) while
+// delegating everything else to the wrapped filesystem.
+type failingRootFS struct {
+	trace.FS
+	root string
+	err  error
+}
+
+func (f *failingRootFS) Remove(path string) error {
+	if path == f.root {
+		return f.err
+	}
+	return f.FS.Remove(path)
+}
+
+func TestRunSpaceDelete_RootRemovalFailureRestoresState(t *testing.T) {
+	isolateState(t)
+	spacePath := t.TempDir()
+	makeSpace(t, "feat", "feat", spacePath, nil, t.TempDir())
+
+	fs := &failingRootFS{FS: trace.NewOsFS(nil), root: spacePath, err: errors.New("directory not empty")}
+	var out bytes.Buffer
+	err := RunSpaceDelete(t.Context(), &config.Config{}, &testRunner{}, nil, SpaceDeleteArgs{Name: "feat", Yes: true}, &bytes.Buffer{}, &out, fs)
+	if err == nil || !strings.Contains(err.Error(), "could not remove workspace root") {
+		t.Fatalf("expected root removal failure, got %v", err)
+	}
+	if _, loadErr := state.Load("feat"); loadErr != nil {
+		t.Fatalf("state must be restored so the delete stays resumable: %v", loadErr)
+	}
+
+	// A rerun finishes the deletion.
+	out.Reset()
+	if err := RunSpaceDelete(t.Context(), &config.Config{}, &testRunner{}, nil, SpaceDeleteArgs{Name: "feat", Yes: true}, &bytes.Buffer{}, &out); err != nil {
+		t.Fatalf("rerun must finish the deletion: %v\n%s", err, out.String())
+	}
+	if _, statErr := os.Stat(spacePath); !os.IsNotExist(statErr) {
+		t.Errorf("workspace root should be gone after the rerun: %v", statErr)
+	}
+}
+
+func TestRunSpaceDelete_RootFailureAfterLeftoversIsResumable(t *testing.T) {
+	isolateState(t)
+	spacePath := t.TempDir()
+	makeSpace(t, "feat", "feat", spacePath, nil, t.TempDir())
+	if err := os.WriteFile(filepath.Join(spacePath, "notes.txt"), []byte("scratch"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	fs := &failingRootFS{FS: trace.NewOsFS(nil), root: spacePath, err: errors.New("boom")}
+	var out bytes.Buffer
+	err := RunSpaceDelete(t.Context(), &config.Config{}, &testRunner{}, nil, SpaceDeleteArgs{
+		Name: "feat", Yes: true, DeleteLeftovers: true,
+	}, &bytes.Buffer{}, &out, fs)
+	if err == nil {
+		t.Fatal("expected root removal failure")
+	}
+	if _, statErr := os.Stat(filepath.Join(spacePath, "notes.txt")); !os.IsNotExist(statErr) {
+		t.Errorf("consented leftover should already be removed: %v", statErr)
+	}
+	if _, loadErr := state.Load("feat"); loadErr != nil {
+		t.Fatalf("state must survive a root removal failure: %v", loadErr)
+	}
+
+	// The leftover is gone, so the rerun needs no second consent.
+	out.Reset()
+	if err := RunSpaceDelete(t.Context(), &config.Config{}, &testRunner{}, nil, SpaceDeleteArgs{Name: "feat", Yes: true}, &bytes.Buffer{}, &out); err != nil {
+		t.Fatalf("rerun must finish without --delete-leftovers: %v\n%s", err, out.String())
+	}
+}
+
 func TestRunSpaceDelete_DeleteBranch_RefusedWhenCommitsOnNoRemote(t *testing.T) {
 	isolateState(t)
 	makeSpace(t, "feat", "mybranch", t.TempDir(), []string{"api"}, t.TempDir())
@@ -212,6 +282,57 @@ func TestRunSpaceDelete_DeleteBranch_RefusedWhenCommitsOnNoRemote(t *testing.T) 
 	}
 	if !strings.Contains(out.String(), "exist on no remote") {
 		t.Errorf("expected refusal message, got %q", out.String())
+	}
+}
+
+func TestRunSpaceDelete_DeleteBranch_LocalIntegrationAllowsDelete(t *testing.T) {
+	isolateState(t)
+	makeSpace(t, "feat", "feat", t.TempDir(), []string{"api"}, t.TempDir())
+
+	r := deleteRunner(cleanStatus)
+	r.commitsOnNoRemoteFn = func(_, _ string) (int, error) { return 1, nil }
+	r.checkLocalIntegrateFn = func(_, base, branchRef string) (string, string, bool, error) {
+		if base != "" || branchRef != "refs/heads/feat" {
+			t.Errorf("CheckLocalIntegration(base=%q, branch=%q), want empty base and refs/heads/feat", base, branchRef)
+		}
+		return "main", "branch is an ancestor of base", true, nil
+	}
+	var deleted bool
+	r.branchDeleteFn = func(_, branch string, force bool) error {
+		deleted = true
+		if branch != "feat" || !force {
+			t.Errorf("BranchDelete(%q, force=%v), want (feat, true)", branch, force)
+		}
+		return nil
+	}
+
+	var out bytes.Buffer
+	if err := RunSpaceDelete(t.Context(), &config.Config{}, r, nil, SpaceDeleteArgs{Name: "feat", DeleteBranch: true, Yes: true}, &bytes.Buffer{}, &out); err != nil {
+		t.Fatalf("RunSpaceDelete: %v", err)
+	}
+	if !deleted {
+		t.Error("a branch integrated into its local base is safe to delete")
+	}
+	if !strings.Contains(out.String(), "integrated into main") {
+		t.Errorf("row should name the local integration, got %q", out.String())
+	}
+}
+
+func TestRunSpaceDelete_DeleteBranch_LocalOnlyMessage(t *testing.T) {
+	isolateState(t)
+	makeSpace(t, "feat", "feat", t.TempDir(), []string{"api"}, t.TempDir())
+
+	r := deleteRunner(cleanStatus)
+	r.commitsOnNoRemoteFn = func(_, _ string) (int, error) { return 2, nil }
+	r.remotesListFn = func(string) ([]string, error) { return nil, nil }
+	// branchDeleteFn intentionally unset: the branch must be kept.
+
+	var out bytes.Buffer
+	if err := RunSpaceDelete(t.Context(), &config.Config{}, r, nil, SpaceDeleteArgs{Name: "feat", DeleteBranch: true, Yes: true}, &bytes.Buffer{}, &out); err != nil {
+		t.Fatalf("RunSpaceDelete: %v", err)
+	}
+	if !strings.Contains(out.String(), "exist only locally (no remote configured)") {
+		t.Errorf("local-only repo should be named, got %q", out.String())
 	}
 }
 

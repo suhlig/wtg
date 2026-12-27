@@ -976,3 +976,51 @@ func TestInterrupt_StopsRunningCommand(t *testing.T) {
 		t.Errorf("transport helper outlived the interrupted fetch: %s", out)
 	}
 }
+
+func TestConfigGetBool(t *testing.T) {
+	repo := testhelper.Init(t)
+
+	if _, found, err := runner().ConfigGetBool(repo.Path, "wtg.landDelete"); err != nil || found {
+		t.Fatalf("unset key: found=%v err=%v, want false/nil", found, err)
+	}
+	repo.GitCmd("config", "wtg.landDelete", "true")
+	if v, found, err := runner().ConfigGetBool(repo.Path, "wtg.landDelete"); err != nil || !found || !v {
+		t.Fatalf("true key: v=%v found=%v err=%v", v, found, err)
+	}
+	repo.GitCmd("config", "wtg.landDelete", "no")
+	if v, found, err := runner().ConfigGetBool(repo.Path, "wtg.landDelete"); err != nil || !found || v {
+		t.Fatalf("false key: v=%v found=%v err=%v", v, found, err)
+	}
+	repo.GitCmd("config", "wtg.landDelete", "maybe")
+	if _, _, err := runner().ConfigGetBool(repo.Path, "wtg.landDelete"); err == nil {
+		t.Error("an invalid boolean value must be an error")
+	}
+}
+
+func TestLocalBaseStatus_BehindOrigin(t *testing.T) {
+	local, remote := testhelper.InitWithRemote(t)
+	other := testhelper.RepoAt(t, t.TempDir())
+	other.GitCmd("clone", remote.Path, ".")
+	other.GitCmd("config", "user.email", "test@example.com")
+	other.GitCmd("config", "user.name", "Test")
+	other.WriteFile("remote.txt", "remote\n")
+	other.GitCmd("add", ".")
+	other.GitCmd("commit", "-m", "advance remote")
+	other.GitCmd("push", "origin", "main")
+	local.GitCmd("fetch", "origin")
+
+	branch, ahead, behind, ok, err := runner().LocalBaseStatus(local.Path)
+	if err != nil {
+		t.Fatalf("LocalBaseStatus: %v", err)
+	}
+	if !ok || branch != "main" || ahead != 0 || behind != 1 {
+		t.Fatalf("got branch=%q ahead=%d behind=%d ok=%v; want main/0/1/true", branch, ahead, behind, ok)
+	}
+}
+
+func TestLocalBaseStatus_NoRemoteIsInconclusive(t *testing.T) {
+	repo := testhelper.Init(t)
+	if _, _, _, ok, err := runner().LocalBaseStatus(repo.Path); err != nil || ok {
+		t.Fatalf("no origin: ok=%v err=%v, want false/nil", ok, err)
+	}
+}

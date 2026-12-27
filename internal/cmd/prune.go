@@ -28,17 +28,19 @@ func PruneCommand(runner git.Runner, gh remote.Runner, fsys ...trace.FS) *cli.Co
 	return &cli.Command{
 		Name:      "prune",
 		Usage:     "remove workspaces whose work is already integrated into their base",
-		ArgsUsage: "[<workspace>...]",
+		ArgsUsage: "[<workspace>...] --all",
 		Description: `Finds workspaces whose branch members are integrated into their effective base
 branch (locally, or with --check-pr via a merged pull request), whose worktrees
 have no uncommitted changes, and whose branches have no commits that exist only
 locally. Integrated workspaces younger than --min-age are skipped.
 
-Without workspace arguments every known workspace is considered. A candidate
-is removed like "wtg delete": worktrees and the workspace state are removed;
-branches are kept unless --delete-branch is given (--no-delete-branch is the
-default). --offline forbids all network checks; --yes answers the same
-confirmation prompts delete would ask.
+Name one or more workspaces, or pass --all to consider every known workspace.
+A candidate is removed like "wtg delete": worktrees and the workspace state
+are removed; branches are kept unless --delete-branch is given
+(--no-delete-branch is the default). --offline forbids all network checks;
+--yes answers the same confirmation prompts delete would ask. Removing the
+minimum-age guard (--min-age below 24h or --any-age) needs --any-age; --yes
+never implies it.
 
 Before removing anything, prune reports each candidate workspace's local
 branches that are neither integrated into their effective base nor on a
@@ -49,10 +51,18 @@ leftovers needs --delete-leftovers and a workspace with kept branches needs
 --yes, otherwise it is kept with a warning and a non-zero exit.`,
 		ShellComplete: completeSpaces,
 		Flags: []cli.Flag{
+			&cli.BoolFlag{
+				Name:  "all",
+				Usage: "consider every known workspace (required when no workspace is named)",
+			},
 			&cli.DurationFlag{
 				Name:  "min-age",
-				Value: 24 * time.Hour,
-				Usage: "skip workspaces created more recently than this (0 disables)",
+				Value: defaultPruneMinAge,
+				Usage: "skip workspaces created more recently than this (at least 24h unless --any-age)",
+			},
+			&cli.BoolFlag{
+				Name:  "any-age",
+				Usage: "prune workspaces of any age (disables the minimum-age guard; never implied by --yes)",
 			},
 			&cli.BoolFlag{
 				Name:  "delete-branch",
@@ -89,8 +99,9 @@ leftovers needs --delete-leftovers and a workspace with kept branches needs
 			if cmd.Bool("delete-branch") && cmd.Bool("no-delete-branch") {
 				return fmt.Errorf("--delete-branch and --no-delete-branch cannot be combined")
 			}
-			if cmd.Duration("min-age") < 0 {
-				return fmt.Errorf("--min-age must not be negative")
+			minAge := cmd.Duration("min-age")
+			if cmd.Bool("any-age") && !cmd.IsSet("min-age") {
+				minAge = 0
 			}
 			cfg, err := config.Load(cmd.Root().String("config"))
 			if err != nil {
@@ -99,7 +110,9 @@ leftovers needs --delete-leftovers and a workspace with kept branches needs
 			state.SetSpacesRoot(cfg.Spaces.RootDir)
 			return RunSpacePrune(ctx, cfg, runner, gh, SpacePruneArgs{
 				Names:           cmd.Args().Slice(),
-				MinAge:          cmd.Duration("min-age"),
+				All:             cmd.Bool("all"),
+				MinAge:          minAge,
+				AnyAge:          cmd.Bool("any-age"),
 				DeleteBranch:    cmd.Bool("delete-branch"),
 				CheckPR:         cmd.Bool("check-pr"),
 				Offline:         cmd.Bool("offline"),
@@ -114,10 +127,16 @@ leftovers needs --delete-leftovers and a workspace with kept branches needs
 	}
 }
 
+// defaultPruneMinAge is the minimum age of a workspace unless --any-age says
+// otherwise (ADR 0034 D3).
+const defaultPruneMinAge = 24 * time.Hour
+
 // SpacePruneArgs holds parsed arguments for RunSpacePrune.
 type SpacePruneArgs struct {
 	Names           []string
+	All             bool
 	MinAge          time.Duration
+	AnyAge          bool
 	DeleteBranch    bool
 	CheckPR         bool
 	Offline         bool
@@ -153,6 +172,21 @@ type pruneTarget struct {
 func RunSpacePrune(ctx context.Context, cfg *config.Config, runner git.Runner, gh remote.Runner, args SpacePruneArgs, in io.Reader, out io.Writer, fsys ...trace.FS) error {
 	if err := validateFormat(args.Format); err != nil {
 		return err
+	}
+	if len(args.Names) == 0 && !args.All {
+		return fmt.Errorf("name one or more workspaces, or pass --all to consider every workspace")
+	}
+	if len(args.Names) > 0 && args.All {
+		return fmt.Errorf("--all cannot be combined with workspace names")
+	}
+	if args.MinAge < 0 {
+		return fmt.Errorf("--min-age must not be negative")
+	}
+	if args.MinAge < defaultPruneMinAge && !args.AnyAge {
+		if args.MinAge == 0 {
+			return fmt.Errorf("--min-age 0 disables the age guard; pass --any-age to prune workspaces of any age")
+		}
+		return fmt.Errorf("--min-age %s is below the %s default; pass --any-age to prune workspaces younger than that", args.MinAge, defaultPruneMinAge)
 	}
 	targets, err := pruneTargets(args.Names)
 	if err != nil {
