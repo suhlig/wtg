@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.14.0] - 2026-12-27
+
 ### Added
 
 - `wtg prune --any-age` prunes workspaces of any age (the only way to disable or lower the 24h minimum-age guard; `--yes` never implies it and `--min-age 0` is rejected in favour of the flag). `wtg prune --all` selects every known workspace (ADR 0034)
@@ -257,7 +259,8 @@ Initial public release.
 - XDG Base Directory-compliant config (`$XDG_CONFIG_HOME/wtg/config.yaml`) and state (`$XDG_DATA_HOME/wtg/spaces/`)
 - `--config` flag and `WTG_CONFIG` environment variable for config file override
 
-[Unreleased]: https://github.com/suhlig/wtg/compare/v1.13.0...HEAD
+[Unreleased]: https://github.com/suhlig/wtg/compare/v1.14.0...HEAD
+[1.14.0]: https://github.com/suhlig/wtg/compare/v1.13.0...v1.14.0
 [1.13.0]: https://github.com/suhlig/wtg/compare/v1.12.1...v1.13.0
 [1.12.1]: https://github.com/suhlig/wtg/compare/v1.12.0...v1.12.1
 [1.12.0]: https://github.com/suhlig/wtg/compare/v1.11.0...v1.12.0
