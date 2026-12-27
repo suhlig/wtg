@@ -361,9 +361,15 @@ func (s *Sandbox) Normalize(str string) string {
 	parentPrivate := "/private" + parent
 	str = strings.ReplaceAll(str, parentPrivate, "~")
 	str = strings.ReplaceAll(str, parent, "~")
+	str = clockTimestamp.ReplaceAllString(str, PinnedAuthorDate)
 
 	return trailingPadding.ReplaceAllString(collapseCarriageReturns(str), "$1")
 }
+
+// clockTimestamp matches RFC 3339 timestamps produced from the system clock,
+// such as a workspace's created_at, which would otherwise make transcripts
+// depend on when the suite ran.
+var clockTimestamp = regexp.MustCompile(`\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})`)
 
 // collapseCarriageReturns keeps, for each line, what a terminal would show
 // after the carriage returns: git's "Rebasing (1/1)\r" and wtg's progress bar
